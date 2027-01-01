@@ -335,9 +335,6 @@ api.example.com {
 | `STREAM_PING_MS` | `15000` | SSE 心跳间隔（ms）（1000–120000） | 即时生效 |
 | `CROXY_WEB_SIZE` | `4` | 网页会话池大小（个会话）（1–64） | 即时生效 |
 | `CROXY_WEB_SPARE` | `2` | 备用会话数（个会话）（0–64） | 即时生效 |
-| `POOL_WARM_CONCURRENCY` | `2` | 补会话并发上限（个并发）（1–32） | 即时生效 |
-| `SESSION_FAIL_THRESHOLD` | `3` | 会话连续失败摘除阈值（次）（1–50） | 即时生效 |
-| `SESSION_HALF_OPEN_MS` | `60000` | 摘除后重试间隔（ms）（1000–1800000） | 即时生效 |
 | `BREAKER_ERROR_RATE` | `0.5` | 熔断错误率阈值 | 即时生效 |
 | `BREAKER_WINDOW_MS` | `30000` | 熔断统计窗口（ms）（1000–600000） | 即时生效 |
 | `BREAKER_MIN_SAMPLES` | `20` | 熔断最小样本数（个请求）（3–10000） | 即时生效 |
@@ -356,10 +353,10 @@ api.example.com {
 | `SOCKS_FAIL_THRESHOLD` | `3` | socks 连续失败摘除阈值（次）（1–50） | 即时生效 |
 | `SOCKS_PROBE_TIMEOUT_MS` | `8000` | socks 探测超时（ms）（500–60000） | 即时生效 |
 | `SOCKS_PROBE_TARGET` | `duck.ai:443` | socks 探测目标 | 即时生效 |
-| `IMAGE_COOLDOWN_MS` | `20000` | 图片生成冷却（ms）（0–600000） | 即时生效 |
+| `SOCKS_MAX_INFLIGHT` | `1` | 单个 SOCKS 节点并发连接数（默认 1，同一代理一次只处理一个请求） | 即时生效 |
+| `IMAGE_COOLDOWN_MS` | `0` | 图片生成全局冷却（ms）（0–600000；默认 0 不限速） | 即时生效 |
 | `IMAGE_RETRIES` | `2` | 图片异常重试次数（次）（0–5） | 即时生效 |
 | `IMAGE_RETRY_DELAY_MS` | `30000` | 图片重试间隔（ms）（0–600000） | 即时生效 |
-| `IMAGE_CACHE_MS` | `60000` | 图片缓存窗口（ms）（0–3600000） | 即时生效 |
 | `LOG_LEVEL` | `info` | 日志级别（debug|info|warn|error） | 即时生效 |
 | `LOG_SLOW_REQUEST_MS` | `10000` | 慢请求阈值（ms）（0–600000） | 即时生效 |
 

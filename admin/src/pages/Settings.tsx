@@ -33,32 +33,66 @@ import {
 
 const GROUP_META: Record<string, { label: string; desc: string }> = {
   queue: { label: '队列与并发', desc: '排队上限、单 key 并发与跨 key 轮转的相关阈值。' },
-  chat: { label: '对话并发', desc: '对话链路独立并发配额。' },
-  image: { label: '图片并发', desc: '图片生成链路独立配额，避免拖慢对话请求。' },
-  timeouts: { label: '超时矩阵', desc: '排队、连接、首字节、空闲、总时长各自独立超时。' },
-  pool: { label: '上游池', desc: '网页会话池规模与自动补充策略。' },
-  breaker: { label: '熔断与重试', desc: '连续失败摘除、半开恢复与整体熔断阈值。' },
-  proxy: { label: '代理与分流', desc: 'SOCKS5 节点选择、优先级、冷却与健康检查频率。' },
-  socks: { label: 'SOCKS 分流', desc: 'SOCKS 分流总开关与兜底节点列表。' },
-  log: { label: '日志与观测', desc: '日志级别、慢请求阈值与指标采样。' },
-  admin: { label: '后台与安全', desc: '后台会话、登录限流与安全阈值。' },
-  server: { label: '服务', desc: '服务端口、实例与运行模式。' },
+  image: { label: '图片生成', desc: '图片并发、上游生图模型、留存与公开访问。' },
+  timeouts: { label: '超时矩阵', desc: '连接、首字节、空闲、总时长等超时。' },
+  stream: { label: '流式与背压', desc: 'SSE 心跳与慢客户端缓冲上限。' },
+  upstream: { label: '上游池与熔断', desc: '网页会话池、熔断、重试与默认模型。' },
+  proxy: { label: 'SOCKS 分流', desc: 'SOCKS 总开关、节点选择、并发与健康检查。' },
+  croxy: { label: 'croxy 网页会话', desc: '网页会话回退通道。' },
+  captcha: { label: '验证码服务', desc: '验证码求解服务地址与就绪要求。' },
+  api: { label: '接口与安全', desc: 'CORS、对外地址、代理信任与后台 cookie。' },
+  admin: { label: '管理员与登录', desc: '后台会话有效期与登录限流。' },
+  db: { label: '数据库', desc: 'SQLite 超时与埋点批量落库参数。' },
+  log: { label: '日志', desc: '日志级别、格式与慢请求阈值。' },
+  shutdown: { label: '退出与关闭', desc: '优雅退出等待与摘流窗口。' },
+  misc: { label: '画廊', desc: '公共画廊开放、提示词与分页。' },
   other: { label: '其它参数', desc: '未归类的运行时参数。' },
 };
 
 const GROUP_ORDER = [
   'queue',
-  'chat',
   'image',
   'timeouts',
-  'pool',
-  'breaker',
-  'socks',
   'proxy',
+  'upstream',
+  'captcha',
+  'api',
+  'misc',
   'log',
+  'stream',
+  'croxy',
   'admin',
-  'server',
+  'db',
+  'shutdown',
 ];
+
+/** 配置中心默认只展示常用项；搜索、只看已修改或打开「显示高级参数」时展示全部。 */
+const COMMON_KEYS = new Set([
+  'queue.maxGlobal',
+  'queue.maxPerKey',
+  'queue.timeoutMs',
+  'chat.maxConcurrency',
+  'image.maxConcurrency',
+  'image.upstreamModel',
+  'image.includeBase64',
+  'image.publicUrls',
+  'image.retentionDays',
+  'image.retentionMaxFiles',
+  'timeouts.totalMs',
+  'timeouts.totalImageMs',
+  'upstream.defaultModel',
+  'proxy.strategy',
+  'proxy.maxInFlight',
+  'socks.enabled',
+  'captcha.solverUrl',
+  'api.corsOrigin',
+  'api.publicBaseUrl',
+  'api.adminCookieSecure',
+  'gallery.public',
+  'gallery.showPrompt',
+  'gallery.pageSize',
+  'log.level',
+]);
 
 const SOURCE_LABEL: Record<string, string> = {
   default: '默认值',
@@ -219,6 +253,7 @@ export default function SettingsPage() {
   const [query, setQuery] = useState('');
   const debouncedQuery = useDebouncedValue(query, 200);
   const [dirtyOnly, setDirtyOnly] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [drafts, setDrafts] = useState<Drafts>({});
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
@@ -282,12 +317,15 @@ export default function SettingsPage() {
   }, [settings.data, items]);
 
   const q = debouncedQuery.trim().toLowerCase();
+  const showAll = showAdvanced || dirtyOnly || Boolean(q);
+  const commonCount = useMemo(() => items.filter((item) => COMMON_KEYS.has(item.key)).length, [items]);
   const visibleGroups = useMemo(
     () =>
       groups
         .map((group) => ({
           ...group,
           items: group.items.filter((item) => {
+            if (!showAll && !COMMON_KEYS.has(item.key)) return false;
             if (dirtyOnly && !isDirty(item)) return false;
             if (!q) return true;
             return (
@@ -298,7 +336,7 @@ export default function SettingsPage() {
           }),
         }))
         .filter((group) => group.items.length > 0),
-    [groups, dirtyOnly, isDirty, q],
+    [groups, dirtyOnly, isDirty, q, showAll],
   );
 
   const setDraft = (item: SettingItem, next: DraftValue) => {
@@ -407,7 +445,7 @@ export default function SettingsPage() {
     <div className={dirtyItems.length > 0 && tab === 'runtime' ? 'pb-20' : undefined}>
       <PageHeader
         title="配置中心"
-        description="运行时参数与对象存储配置；修改后保存即生效，标注「需重启」的项在重启后生效。"
+        description="运行时参数与对象存储配置；默认只展示常用项，打开「显示高级参数」可查看全部。保存后即生效。"
         actions={
           tab === 'runtime' ? (
             <>
@@ -487,6 +525,10 @@ export default function SettingsPage() {
                   <Switch checked={dirtyOnly} onCheckedChange={setDirtyOnly} label="只看已修改" />
                   只看已修改
                 </label>
+                <label className="flex cursor-pointer items-center gap-2 text-[12px] text-muted">
+                  <Switch checked={showAdvanced} onCheckedChange={setShowAdvanced} label="显示高级参数" />
+                  显示高级参数
+                </label>
                 <div className="flex max-w-full flex-wrap items-center gap-1.5">
                   {visibleGroups.map((group) => (
                     <button
@@ -505,7 +547,14 @@ export default function SettingsPage() {
               </div>
             </div>
             <p className="mt-3 text-[11.5px] text-faint">
-              共 {formatNumber(items.length)} 项参数
+              共 {formatNumber(items.length)} 项参数 · 常用 {formatNumber(commonCount)} 项
+              {showAll
+                ? q
+                  ? ' · 搜索包含全部参数'
+                  : dirtyOnly
+                    ? ' · 只看已修改（含高级）'
+                    : ' · 显示全部参数'
+                : ' · 默认仅显示常用项'}
               {dirtyItems.length > 0 ? ` · ${dirtyItems.length} 项未保存` : ''}
             </p>
           </Card>

@@ -84,6 +84,8 @@ async function collectSse(response, handlers = {}) {
     toolCalls: [],
     done: false,
   };
+  /** 图片事件候选：先收集 partial/final，流结束后只保留最终图并去重。 */
+  const imageCandidates = [];
 
   const handle = (eventName, payload) => {
     if (payload === '[DONE]') {
@@ -123,18 +125,40 @@ async function collectSse(response, handlers = {}) {
     if (event.role === 'source' && event.data) result.sources.push(event.data);
     if (event.role === 'tool-invocation' && event.data) result.toolCalls.push(event.data);
     const b64Images = [];
+    const statuses = [];
     const walk = (value) => {
       if (!value || typeof value !== 'object') return;
       if (Array.isArray(value)) return value.forEach(walk);
       for (const [k, v] of Object.entries(value)) {
-        if ((k === 'b64Image' || k === 'b64_image') && typeof v === 'string') b64Images.push(v);
-        else walk(v);
+        if (k === 'b64Image' || k === 'b64_image') {
+          if (typeof v === 'string') b64Images.push(v);
+          continue;
+        }
+        if (typeof v === 'string' && (k === 'status' || k === 'type' || k === 'state')) {
+          statuses.push(v.toLowerCase());
+        } else if (typeof v === 'boolean' && k === 'partial') {
+          statuses.push(v ? 'partial' : 'final');
+        } else if (v && typeof v === 'object') {
+          walk(v);
+        }
       }
     };
     if (event.role === 'generated-image' || event.role === 'ui-component' || event.role === 'partial-image') {
       walk(event);
     }
-    for (const b64Image of b64Images) result.images.push({ event, b64Image });
+    if (b64Images.length > 0) {
+      const partial =
+        event.role === 'partial-image' ||
+        statuses.some(
+          (status) =>
+            status === 'partial' ||
+            status === 'generating' ||
+            status === 'pending' ||
+            status.includes('image-partial') ||
+            status === 'image_partial',
+        );
+      for (const b64Image of b64Images) imageCandidates.push({ event, b64Image, partial });
+    }
   };
 
   const parser = createSseParser(handle);
@@ -143,6 +167,16 @@ async function collectSse(response, handlers = {}) {
     if (handlers.onChunk) handlers.onChunk(chunk);
   }
   parser.end();
+
+  // 只把最终图传给上层；partial 预览不再当图片保存/返回，重复的 final 事件也去重。
+  const finals = imageCandidates.filter((item) => !item.partial);
+  const selected = finals.length > 0 ? finals : imageCandidates;
+  const seenImages = new Set();
+  for (const item of selected) {
+    if (seenImages.has(item.b64Image)) continue;
+    seenImages.add(item.b64Image);
+    result.images.push({ event: item.event, b64Image: item.b64Image });
+  }
   return result;
 }
 

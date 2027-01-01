@@ -36,6 +36,8 @@ export default function GalleryPage() {
   const [model, setModel] = useState('');
   const [keyId, setKeyId] = useState('');
   const [extra, setExtra] = useState<ImageAsset[]>([]);
+  const [serverOffset, setServerOffset] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [selected, setSelected] = useState<ImageAsset | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ImageAsset | null>(null);
@@ -62,13 +64,24 @@ export default function GalleryPage() {
 
   useEffect(() => {
     setExtra([]);
+    setServerOffset(0);
+    setHasMore(false);
   }, [range, model, keyId]);
 
+  useEffect(() => {
+    if (!images.data) return;
+    setServerOffset(images.data.items.length);
+    setHasMore(images.data.items.length < images.data.total);
+  }, [images.data]);
+
   const items = useMemo(() => {
-    const seen = new Set<string>();
+    const seenIds = new Set<string>();
+    const seenFiles = new Set<string>();
     return [...(images.data?.items ?? []), ...extra].filter((item) => {
-      if (seen.has(item.id)) return false;
-      seen.add(item.id);
+      const idKey = String(item.id);
+      if (seenIds.has(idKey) || seenFiles.has(item.file)) return false;
+      seenIds.add(idKey);
+      seenFiles.add(item.file);
       return true;
     });
   }, [images.data, extra]);
@@ -82,6 +95,7 @@ export default function GalleryPage() {
 
   const reload = () => {
     setExtra([]);
+    setHasMore(false);
     images.reload();
   };
 
@@ -91,7 +105,7 @@ export default function GalleryPage() {
     try {
       const result = await api.images({
         limit: PAGE_SIZE,
-        offset: items.length,
+        offset: serverOffset,
         key_id: keyId || undefined,
         model: model || undefined,
         from: RANGES.find((item) => item.id === range)?.ms
@@ -99,6 +113,9 @@ export default function GalleryPage() {
           : undefined,
       });
       setExtra((prev) => [...prev, ...result.items]);
+      const nextOffset = serverOffset + result.items.length;
+      setServerOffset(nextOffset);
+      setHasMore(result.items.length > 0 && nextOffset < total);
     } catch (err) {
       toast.error('加载更多失败', errorMessage(err));
     } finally {
@@ -269,10 +286,10 @@ export default function GalleryPage() {
             ))}
           </div>
 
-          {items.length < total ? (
+          {hasMore ? (
             <div className="mt-4 flex justify-center">
               <Button variant="secondary" loading={loadingMore} onClick={() => void loadMore()}>
-                加载更多（还有 {formatNumber(total - items.length)} 张）
+                加载更多
               </Button>
             </div>
           ) : null}

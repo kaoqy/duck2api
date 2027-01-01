@@ -47,7 +47,7 @@ const DEFAULT_SETTINGS = {
   retryBaseMs: 500,
   retryMaxMs: 8000,
   poolSize: 4,
-  maxInFlight: 8,
+  maxInFlight: 1,
   queueTimeoutMs: 30000,
   queueWaitMs: 30000,
   priorityPenalty: 20,
@@ -1034,7 +1034,7 @@ class UpstreamManager {
       if (!entry) break;
       counted.add(entry.key);
       lastEntry = entry;
-      entry.inFlight += 1;
+      // _acquireSlot 已经预占槽位（原子），这里不再重复增加 inFlight
       entry.stats.requests += 1;
       // v1 记账在 await 之后才调 activeProxyId()，此时 ALS 上下文已结束：
       // 记录"最后实际尝试的出口"，成功/失败都要记（并发下是最近使用的出口）。
@@ -1191,14 +1191,22 @@ class UpstreamManager {
       return { mode: 'croxy', proxyId: null, client: runner, session: null, release() {} };
     }
     const entry = await this._acquireSlot({ signal, timeoutMs, lane });
-    entry.inFlight += 1;
     let released = false;
+    let client;
+    try {
+      client = this._clientFor(entry);
+    } catch (error) {
+      // _acquireSlot 已预占槽位；客户端创建失败时必须归还，否则该节点会被永久占满
+      entry.inFlight = Math.max(0, entry.inFlight - 1);
+      this._notifySlot();
+      throw error;
+    }
     return {
       mode: 'socks',
       proxyId: entry.id === null || entry.id === undefined ? null : entry.id,
       key: entry.key,
       node: entry.node,
-      client: this._clientFor(entry),
+      client,
       get inFlight() {
         return entry.inFlight;
       },
@@ -1219,13 +1227,20 @@ class UpstreamManager {
       const withCapacity = ready.filter((entry) => entry.inFlight < this.settings.maxInFlight);
       if (withCapacity.length > 0) {
         const entry = this.selector.select(withCapacity, { exclude });
-        if (entry) return entry;
+        if (entry) {
+          // 在返回前预占槽位，保证并发请求不会同时选到同一个空闲节点。
+          entry.inFlight += 1;
+          return entry;
+        }
       }
       // 全部出口都在冷却：不直接失败，退而选择最早恢复的那个（需求：冷却只降优先级，
       // 不是永久禁用）；仍有非冷却出口只是满载时，继续等槽位。
       if (ready.length === 0) {
         const cooling = this._selectableEntries({ allowCooling: true, exclude });
-        if (cooling.length > 0) return cooling[0];
+        if (cooling.length > 0) {
+          cooling[0].inFlight += 1;
+          return cooling[0];
+        }
       }
       const remaining = deadline - Date.now();
       if (remaining <= 0) {

@@ -54,7 +54,7 @@ docker run -d --name duckai \
 
 1. **初始化管理员**（`/admin/setup`，三步，只允许成功一次）；
 2. 进入**引导页**，按提示完成：验证码服务 → 上游出口 → 第一个密钥 → 复制 `curl`；
-3. 之后**所有配置都在后台改**（配置中心约 80 项参数，按分组展示，保存即生效，无需重启、无需改 env）；
+3. 之后**所有配置都在后台改**（配置中心约 75 项参数，按分组展示，保存即生效，无需重启、无需改 env）；
 4. 需要排查时用后台「系统」页的**一键自检**（数据库/验证码/上游/图片目录/静态资源五项）。
 
 **镜像里已经内置**：Node 运行时、前端构建产物、Python + ONNX 验证码求解服务、tini（PID 1）、
@@ -118,9 +118,14 @@ open http://localhost:8899/admin                                     # 后台（
   再转存对象存储，响应里的 `url` 优先返回对象存储公网地址（失败时按 `fallbackLocal` 回退到
   网关 `/files` 地址，或直接报错）。也支持用 `OBJECT_STORAGE_*` 环境变量做兜底配置。
 - **高并发**：镜像默认配额已调高（`QUEUE_MAX_GLOBAL=1000`、`QUEUE_MAX_PER_KEY=100`、
-  `CHAT_CONCURRENCY=32`、`IMAGE_CONCURRENCY=8`、`SOCKS_MAX_INFLIGHT=16`、
-  `SOCKS_CLIENT_POOL_SIZE=8`、`RETRY_MAX=3`），均可 `docker run -e` 或在配置中心覆盖；
-  多核机器可再设 `WORKERS=<CPU 核数>` 启用 cluster 模式。
+  `CHAT_CONCURRENCY=32`、`IMAGE_CONCURRENCY=8`、`RETRY_MAX=3`），均可 `docker run -e` 或在配置中心覆盖。
+- **单节点单连接**：`SOCKS_MAX_INFLIGHT=1`（默认）。同一个代理同一时刻只处理一个上游请求，第二个请求会自动分配到其他空闲代理；
+  槽位在选路时原子占用，避免并发下重复命中同一节点。需要单节点并发时可把 `proxy.maxInFlight` 调大
+  （多 worker 时该限制按 worker 计算，默认单进程即为全局限制）。
+- **图片性能**：图片 SSE 只把**最终图**写入画廊（partial 预览和重复 final 帧会被丢弃），避免一次生成出现重复图片；
+  `IMAGE_COOLDOWN_MS` 默认改为 `0`，多代理时不再被全局 20 秒冷却串行化（需要限速再调大）。
+- **配置精简**：配置中心默认只显示常用参数（约 24 项），点击「显示高级参数」或搜索时展开全部约 75 项；
+  已移除从未生效的 `pool.warmConcurrency` / `session.*` / `image.cacheMs` / `image.maxReferenceImages`。
 
 > `docker run -p 8899:8899` 直接以 HTTP 访问后台时，镜像默认 `ADMIN_COOKIE_SECURE=0`，
 > 这样浏览器才会回传登录会话；放到 HTTPS 反向代理后面时请 `-e ADMIN_COOKIE_SECURE=1`。
@@ -220,8 +225,7 @@ npm --prefix admin run dev        # webpack watch + 本地 mock API，见 admin/
 
 ### 3.3 上游池与熔断
 
-- 会话级健康：连续失败 `SESSION_FAIL_THRESHOLD`（默认 3）次摘除，`SESSION_HALF_OPEN_MS`（默认 60s）后半开重试 1 次，成功即恢复；
-- 补会话有并发上限（`POOL_WARM_CONCURRENCY`，默认 2），避免雪崩式补会话；
+- 上游会话/出口健康由网页会话池与 SOCKS 节点池分别管理；节点失败摘除、冷却与恢复见 §7；
 - 重试只针对可重试错误（418 / captcha / croxy / 网络），**指数退避 + 抖动**；
 - **已经 flush 给客户端的流式响应禁止重试**；
 - 熔断：窗口内（默认 30s）样本 ≥ 20 且错误率 > 50% → 快速失败
@@ -347,7 +351,7 @@ curl -s localhost:8899/v1/chat/completions -H "Authorization: Bearer $KEY" \
 - 侧栏按 **工作台 / 资源 / 运维** 分组，桌面固定 256px、移动端抽屉导航；顶栏保留当前页面标题与账号菜单；
 - 所有页面统一使用自研轻量 kit（Button / Input / Select / Switch / Modal / Drawer / Badge / Toast / Table 等），移除了旧版深色光晕、Recharts、Radix、cmdk 与多层装饰动画；
 - 概览：指标卡 + 纯 SVG 请求趋势柱状图 + 队列/上游运行状态 + 最近请求；移动端最近请求、密钥、代理节点自动切换为卡片布局；
-- 配置中心拆为 **运行参数 / 对象存储** 两个标签；80 项参数分组折叠、搜索、只看已修改；底部固定保存条，危险参数二次确认；
+- 配置中心拆为 **运行参数 / 对象存储** 两个标签；75 项参数分组折叠（默认只显示常用项，可展开高级参数）、搜索、只看已修改；底部固定保存条，危险参数二次确认；
 - 登录/初始化页重做为居中白卡；初始化成功后直接进入控制台；表单错误内联；接口 502/503/504 自动重试（新增代理后端幂等）；
 - 所有页面在 390px 宽度下已验证，无横向滚动（表格在桌面展示，手机展示卡片列表）。
 
@@ -424,7 +428,7 @@ React 19 + TypeScript(strict) + Tailwind 3 + lucide-react + 仓库内自研轻�
 
 - **配置文件层**（`HOST` / `PORT` / `DATA_DIR` / `OUTPUT_DIR` / `DB_FILE` / `WORKERS` / `API_KEY`）
   属于进程与挂载，交给 Docker；
-- **运行参数层**（当前约 80 项，按队列、并发、超时矩阵、流式、上游池与熔断、SOCKS、验证码、
+- **运行参数层**（当前约 75 项，默认只显示常用项，可展开高级参数；按队列、并发、超时矩阵、流式、上游池与熔断、SOCKS、验证码、
   croxy、图片、接口与安全、管理员、DB、日志、退出等分组）全部在「配置中心」里改，
   显示每项的默认值、来源、范围与生效方式，保存后**即时推送**到调度器 / 上游池 / 代理层；
 - 只有确实需要重启的项（会话池大小、croxy 通道、DB busy_timeout 等）会明确标注「需重启」，

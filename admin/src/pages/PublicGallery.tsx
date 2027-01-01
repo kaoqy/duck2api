@@ -30,6 +30,8 @@ export default function PublicGalleryPage() {
   const [model, setModel] = useState('');
   const [data, setData] = useState<PublicGalleryResponse | null>(null);
   const [extra, setExtra] = useState<PublicImage[]>([]);
+  const [serverOffset, setServerOffset] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -40,6 +42,7 @@ export default function PublicGalleryPage() {
       setStatus('loading');
       setError(null);
       setSelected(null);
+      setHasMore(false);
       try {
         const result = await publicApi.gallery(
           { window: windowKey, model: model || undefined },
@@ -47,6 +50,8 @@ export default function PublicGalleryPage() {
         );
         setData(result);
         setExtra([]);
+        setServerOffset(result.items.length);
+        setHasMore(Boolean(result.hasMore));
         setStatus('ready');
       } catch (err) {
         if ((err as Error).name === 'AbortError') return;
@@ -63,7 +68,17 @@ export default function PublicGalleryPage() {
     return () => controller.abort();
   }, [load]);
 
-  const items = useMemo(() => [...(data?.items ?? []), ...extra], [data, extra]);
+  const items = useMemo(() => {
+    const seenIds = new Set<string>();
+    const seenFiles = new Set<string>();
+    return [...(data?.items ?? []), ...extra].filter((item) => {
+      const idKey = String(item.id);
+      if (seenIds.has(idKey) || seenFiles.has(item.file)) return false;
+      seenIds.add(idKey);
+      seenFiles.add(item.file);
+      return true;
+    });
+  }, [data, extra]);
 
   useEffect(() => {
     if (selected === null) return undefined;
@@ -86,15 +101,17 @@ export default function PublicGalleryPage() {
   }, [selected, items.length]);
 
   const loadMore = async () => {
-    if (!data || loadingMore) return;
+    if (!data || loadingMore || !hasMore) return;
     setLoadingMore(true);
     try {
       const next = await publicApi.gallery({
         window: windowKey,
         model: model || undefined,
-        offset: items.length,
+        offset: serverOffset,
       });
       setExtra((prev) => [...prev, ...next.items]);
+      setServerOffset(serverOffset + next.items.length);
+      setHasMore(Boolean(next.hasMore));
     } catch (err) {
       setError((err as Error).message || '加载更多失败');
     } finally {
@@ -289,7 +306,7 @@ export default function PublicGalleryPage() {
               })}
             </div>
 
-            {items.length < total ? (
+            {hasMore ? (
               <div className="mt-4 flex justify-center">
                 <button
                   type="button"

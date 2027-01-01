@@ -12,6 +12,7 @@ const http = require('node:http');
 const { parseSubscription } = require('../duck-main/src/proxy/subscriptions');
 const { ObjectStorage, signAwsV4 } = require('../duck-main/src/object-storage');
 const { UpstreamManager, isRetryableUpstream } = require('../duck-main/src/proxy/manager');
+const { collectSse } = require('../duck-main/src/sse');
 const { weightOf } = require('../duck-main/src/proxy/selection');
 
 /* ------------------------------ 订阅解析 ------------------------------ */
@@ -152,6 +153,20 @@ test('DataDome 挑战脚本（无 html 标签）同样被清洗', async () => {
   );
 });
 
+test('图片 SSE：只保留最终图并去重（partial 不写入画廊）', async () => {
+  const partial = Buffer.from('partial-preview').toString('base64');
+  const final = Buffer.from('final-image').toString('base64');
+  const events = [
+    { action: 'success', role: 'ui-component', state: 'data', name: 'generate-image', data: { type: 'image-partial', status: 'partial', b64Image: partial } },
+    { action: 'success', role: 'ui-component', state: 'data', name: 'generate-image', data: { status: 'success', b64Image: final } },
+    { action: 'success', role: 'ui-component', state: 'data', name: 'generate-image', data: { status: 'success', b64Image: final } },
+  ];
+  const body = `${events.map((item) => `data: ${JSON.stringify(item)}\n\n`).join('')}data: [DONE]\n\n`;
+  const result = await collectSse(new Response(body));
+  assert.equal(result.images.length, 1, 'partial 与重复 final 不应进入结果');
+  assert.equal(result.images[0].b64Image, final);
+});
+
 /* --------------------------- 失败换代理判定 --------------------------- */
 
 test('可重试错误判定：418/限流/5xx/网络类换代理，400/401 不换', () => {
@@ -277,6 +292,32 @@ test('全部出口冷却时，取最早恢复的节点而不是直接失败', as
   ]);
   const entry = await manager._acquireSlot({ timeoutMs: 200 });
   assert.equal(entry.id, 2, '最早恢复的冷却节点被选中');
+});
+
+test('单代理单连接：_acquireSlot 原子占位，第二个请求自动换节点', async () => {
+  const manager = new UpstreamManager({ config: createConfig(), repo: scoreRepo() });
+  const nodes = [stubEntry(1), stubEntry(2)].map((entry) => ({
+    ...entry,
+    node: { weight: 10, priority: 100 },
+  }));
+  manager.entries = new Map(nodes.map((entry) => [entry.key, entry]));
+
+  const first = await manager._acquireSlot({ timeoutMs: 50 });
+  assert.equal(first.inFlight, 1, '槽位应在 _acquireSlot 内原子占位');
+  const second = await manager._acquireSlot({ timeoutMs: 50 });
+  assert.notEqual(second.key, first.key, '第二个请求必须走另一个空闲代理');
+  assert.equal(second.inFlight, 1);
+
+  await assert.rejects(
+    () => manager._acquireSlot({ timeoutMs: 40 }),
+    (error) => {
+      assert.equal(error.code, 'ERR_POOL_BUSY');
+      return true;
+    },
+  );
+
+  first.inFlight = 0;
+  second.inFlight = 0;
 });
 
 test('优先级按比例缩放分流权重', () => {
