@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, Copy, RefreshCw, ScrollText } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { formatNumber, formatTime } from '@/lib/format';
@@ -49,6 +50,11 @@ export default function LogsPage() {
     [level],
     { refreshMs: autoRefresh ? 5000 : 0 },
   );
+  const proxies = useAsync((signal) => api.proxies(signal), [], { refreshMs: 15_000 });
+  const proxyMode = proxies.data?.mode;
+  const socksEnabled = proxies.data?.socksEnabled !== false;
+  const aliveNodes = (proxies.data?.items ?? []).filter((item) => item.enabled && item.health.ok).length;
+  const totalNodes = proxies.data?.items.length ?? 0;
 
   const items = logs.data?.items ?? [];
   const filtered = useMemo(() => {
@@ -111,6 +117,32 @@ export default function LogsPage() {
           </>
         }
       />
+
+      <div className="mb-4 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 rounded-xl border border-line bg-surface px-4 py-2.5 text-[11.5px] text-muted">
+        {proxyMode ? (
+          <>
+            <Badge tone={proxyMode === 'socks' ? 'green' : 'amber'}>
+              当前模式：{proxyMode === 'socks' ? 'SOCKS' : 'Croxy'}
+            </Badge>
+            <span>
+              {proxyMode === 'socks'
+                ? `${aliveNodes} / ${totalNodes} 个节点可用`
+                : socksEnabled
+                  ? '没有可用的 SOCKS 节点，正在使用 croxy 网页会话回退'
+                  : 'SOCKS 分流开关已关闭'}
+            </span>
+          </>
+        ) : (
+          <span>正在读取代理池状态…</span>
+        )}
+        {proxies.data && !socksEnabled ? <span className="text-danger">SOCKS 开关已关闭</span> : null}
+        <Link to="/admin/proxies" className="font-medium text-accent hover:underline">
+          查看代理池
+        </Link>
+        <span className="text-faint">
+          · 日志里的「croxy fallback」是单次请求在 SOCKS 重试后回退，不代表当前模式
+        </span>
+      </div>
 
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4 lg:flex-row lg:items-center lg:justify-between">

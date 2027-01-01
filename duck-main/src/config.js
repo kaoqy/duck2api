@@ -114,6 +114,15 @@ const SETTINGS = [
     unit: '个请求',
     live: '即时生效',
   },
+  {
+    key: 'image.upstreamModel',
+    env: 'IMAGE_UPSTREAM_MODEL',
+    type: 'string',
+    default: 'gpt-6-luna',
+    label: '图片生成的对话模型（上游）',
+    live: '即时生效',
+    hint: 'Duck.ai 没有 gpt-image-2 这个模型；gpt-image-2 是网关对外名称，实际通过这里的对话模型 + GenerateImage 工具出图。建议使用支持生图的 gpt-6-luna / gpt-5.4-mini。',
+  },
   // ---- 超时矩阵 ----
   {
     key: 'timeouts.connectMs',

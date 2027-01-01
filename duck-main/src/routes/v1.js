@@ -761,9 +761,14 @@ function createV1Router(deps) {
     const normalized = await Promise.all((references || []).map(openai.normalizeReferenceInput));
     const createImagePart = require('./../index').createImagePart;
     const parts = normalized.map((item) => createImagePart(item));
+    // duck.ai 没有独立的图片模型：gpt-image-2 是网关对外的图片模型名，
+    // 实际上游必须用支持 GenerateImage 的对话模型（默认 gpt-6-luna），否则返回 ERR_MODEL_UNAVAILABLE。
+    const upstreamModel =
+      String(config.value('image.upstreamModel') || '').trim() || 'gpt-6-luna';
     logger.info('[image] start', {
       id: req.id,
       model,
+      upstreamModel,
       count,
       ratio: ratio || 'auto',
       refs: parts.length,
@@ -787,7 +792,7 @@ function createV1Router(deps) {
             out.push(
               await imageWithRetry(req, `${req.id} image#${index + 1}`, () =>
                 runner.generateImage(finalPrompt, {
-                  ...openai.chatOptions({ model }),
+                  ...openai.chatOptions({ model: upstreamModel }),
                   ...(parts.length ? { images: parts } : {}),
                   signal: deadline.signal,
                 }),

@@ -290,6 +290,13 @@ async function main() {
     assert.ok(Array.isArray(json.data) && json.data.length === 1);
     assert.ok(typeof json.data[0].url === 'string' && json.data[0].url.startsWith('http'));
     assert.ok(Number.isInteger(json.created));
+    const upstreamCall = harness.runner.lastParams;
+    assert.ok(upstreamCall && upstreamCall.options, '应记录上游调用参数');
+    assert.equal(
+      upstreamCall.options.model,
+      'gpt-6-luna',
+      '图片请求发给 duck.ai 的必须是支持生图的对话模型，不能是虚构的 gpt-image-2',
+    );
     const rows = repo.rows.image;
     assert.ok(rows.length >= 1, '应写入 image_asset 元数据');
     const row = rows[rows.length - 1];

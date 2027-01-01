@@ -54,7 +54,7 @@ docker run -d --name duckai \
 
 1. **初始化管理员**（`/admin/setup`，三步，只允许成功一次）；
 2. 进入**引导页**，按提示完成：验证码服务 → 上游出口 → 第一个密钥 → 复制 `curl`；
-3. 之后**所有配置都在后台改**（配置中心约 79 项参数，按分组展示，保存即生效，无需重启、无需改 env）；
+3. 之后**所有配置都在后台改**（配置中心约 80 项参数，按分组展示，保存即生效，无需重启、无需改 env）；
 4. 需要排查时用后台「系统」页的**一键自检**（数据库/验证码/上游/图片目录/静态资源五项）。
 
 **镜像里已经内置**：Node 运行时、前端构建产物、Python + ONNX 验证码求解服务、tini（PID 1）、
@@ -253,6 +253,8 @@ npm --prefix admin run dev        # webpack watch + 本地 mock API，见 admin/
 `/v1/models` 与 `/models` 里都包含 `gpt-image-2`，并带 `kind: "image"` 与
 `endpoints / sizes / aspect_ratios / max_images / supports_edits` 元数据。
 `GET /v1/models/:id` 额外支持按模型 id 查询单个模型，未知模型返回 `404 ERR_MODEL_NOT_FOUND`。
+
+> **实现说明**：duck.ai 本身没有 `gpt-image-2` 这个模型（它是网关对外的图片模型名）；实际出图时网关会把请求映射到 `image.upstreamModel`（默认 `gpt-6-luna`，也可设为 `gpt-5.4-mini` 等支持 `GenerateImage` 的对话模型）。如果上游返回 `ERR_MODEL_UNAVAILABLE`，请到「配置中心 → 图片生成 → 图片生成的对话模型（上游）」确认该模型当前可用。
 同一个模型支持三种接口调用：
 
 | 接口 | 请求 | 说明 |
@@ -345,7 +347,7 @@ curl -s localhost:8899/v1/chat/completions -H "Authorization: Bearer $KEY" \
 - 侧栏按 **工作台 / 资源 / 运维** 分组，桌面固定 256px、移动端抽屉导航；顶栏保留当前页面标题与账号菜单；
 - 所有页面统一使用自研轻量 kit（Button / Input / Select / Switch / Modal / Drawer / Badge / Toast / Table 等），移除了旧版深色光晕、Recharts、Radix、cmdk 与多层装饰动画；
 - 概览：指标卡 + 纯 SVG 请求趋势柱状图 + 队列/上游运行状态 + 最近请求；移动端最近请求、密钥、代理节点自动切换为卡片布局；
-- 配置中心拆为 **运行参数 / 对象存储** 两个标签；79 项参数分组折叠、搜索、只看已修改；底部固定保存条，危险参数二次确认；
+- 配置中心拆为 **运行参数 / 对象存储** 两个标签；80 项参数分组折叠、搜索、只看已修改；底部固定保存条，危险参数二次确认；
 - 登录/初始化页重做为居中白卡；初始化成功后直接进入控制台；表单错误内联；接口 502/503/504 自动重试（新增代理后端幂等）；
 - 所有页面在 390px 宽度下已验证，无横向滚动（表格在桌面展示，手机展示卡片列表）。
 
@@ -422,7 +424,7 @@ React 19 + TypeScript(strict) + Tailwind 3 + lucide-react + 仓库内自研轻�
 
 - **配置文件层**（`HOST` / `PORT` / `DATA_DIR` / `OUTPUT_DIR` / `DB_FILE` / `WORKERS` / `API_KEY`）
   属于进程与挂载，交给 Docker；
-- **运行参数层**（当前约 79 项，按队列、并发、超时矩阵、流式、上游池与熔断、SOCKS、验证码、
+- **运行参数层**（当前约 80 项，按队列、并发、超时矩阵、流式、上游池与熔断、SOCKS、验证码、
   croxy、图片、接口与安全、管理员、DB、日志、退出等分组）全部在「配置中心」里改，
   显示每项的默认值、来源、范围与生效方式，保存后**即时推送**到调度器 / 上游池 / 代理层；
 - 只有确实需要重启的项（会话池大小、croxy 通道、DB busy_timeout 等）会明确标注「需重启」，
