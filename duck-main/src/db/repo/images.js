@@ -149,6 +149,11 @@ function files() {
   return getDb().sqlite.all('SELECT file FROM image_asset').map((row) => row.file);
 }
 
+/** 全量元数据（旧版重复图清理等维护任务用；不分页）。 */
+function all() {
+  return getDb().sqlite.all('SELECT * FROM image_asset ORDER BY created_at ASC, id ASC');
+}
+
 module.exports = {
   insert,
   ensure,
@@ -159,6 +164,7 @@ module.exports = {
   remove,
   setObjectUrl,
   files,
+  all,
   toPublic,
   buildFilter,
 };

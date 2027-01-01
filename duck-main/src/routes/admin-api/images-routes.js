@@ -50,6 +50,7 @@ function createImagesRoutes(ctx) {
   const router = express.Router();
   const { repo, outputDir } = ctx;
   let lastBackfillAt = 0;
+  let dedupeRunning = false;
 
   /** §4.4：历史文件没有元数据时按文件名回填（prompt 标"未知"），最多每 60s 扫一次。 */
   function maybeBackfill() {
@@ -139,6 +140,84 @@ function createImagesRoutes(ctx) {
       }
       repo.images.remove(id);
       return res.json({ ok: true });
+    }),
+  );
+
+  /**
+   * 清理旧版 partial/final 双写产生的历史重复图。
+   * 默认只预览（dryRun），传 { apply: true } 才真正删行 + 删文件。
+   */
+  router.post(
+    '/images/dedupe-legacy',
+    wrap(async (req, res) => {
+      if (dedupeRunning) return sendError(res, 409, 'ERR_BUSY', '旧重复清理正在进行中');
+      const apply = !!req.body && (req.body.apply === true || req.body.apply === 'true');
+      const dedupe = require('../../image-dedupe');
+      const cutoffAt = dedupe.ensureLegacyImageCutoff(repo);
+      const skipIds = dedupe.legacyKeptIds(repo);
+      const plan = dedupe.planLegacyImageDedupe(repo.images.all(), { cutoffAt, skipIds });
+
+      if (!apply) {
+        return res.json({
+          ok: true,
+          dryRun: true,
+          cutoffAt,
+          scanned: plan.scanned,
+          candidates: plan.candidates,
+          groups: plan.groups,
+          skippedGroups: plan.skippedGroups,
+          removable: plan.removeRows.length,
+          kept: plan.keepRows.length,
+          sample: plan.removeRows.slice(0, 12).map((row) => ({
+            id: row.id,
+            file: row.file,
+            prompt: row.prompt,
+            created_at: row.created_at,
+          })),
+        });
+      }
+
+      dedupeRunning = true;
+      try {
+        // 先登记“每组保留的最终图”，再开始删除：即使中途失败/重试，
+        // 已确认保留的 final 也不会在下一轮被当作重复项误删。
+        if (plan.keepRows.length > 0) {
+          dedupe.recordLegacyKeptIds(repo, plan.keepRows.map((row) => row.id));
+        }
+        let removed = 0;
+        let fileErrors = 0;
+        for (const row of plan.removeRows) {
+          const full = resolveImagePath(outputDir, row.file);
+          if (!full) {
+            fileErrors += 1;
+            continue;
+          }
+          try {
+            await fsp.unlink(full);
+          } catch (error) {
+            if (error.code !== 'ENOENT') {
+              fileErrors += 1;
+              continue;
+            }
+          }
+          if (repo.images.remove(row.id)) removed += 1;
+        }
+        return res.json({
+          ok: fileErrors === 0,
+          dryRun: false,
+          cutoffAt,
+          scanned: plan.scanned,
+          candidates: plan.candidates,
+          groups: plan.groups,
+          skippedGroups: plan.skippedGroups,
+          removable: plan.removeRows.length,
+          kept: plan.keepRows.length,
+          removed,
+          fileErrors,
+        });
+      } finally {
+        dedupeRunning = false;
+      }
     }),
   );
 

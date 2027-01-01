@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, Images, RefreshCw, Trash2 } from 'lucide-react';
-import { api, errorMessage, type ImageAsset } from '@/lib/api';
+import { api, errorMessage, type ImageAsset, type ImageDedupeResult } from '@/lib/api';
 import { formatBytes, formatDateTime, formatNumber, formatRelative } from '@/lib/format';
 import { useAsync } from '@/lib/hooks';
 import { useToast } from '@/lib/toast';
@@ -42,6 +42,10 @@ export default function GalleryPage() {
   const [selected, setSelected] = useState<ImageAsset | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ImageAsset | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [cleanupPlan, setCleanupPlan] = useState<ImageDedupeResult | null>(null);
+  const [cleanupOpen, setCleanupOpen] = useState(false);
+  const [checkingCleanup, setCheckingCleanup] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
 
   const images = useAsync(
     (signal) =>
@@ -139,6 +143,46 @@ export default function GalleryPage() {
     }
   };
 
+  const previewCleanup = async () => {
+    setCheckingCleanup(true);
+    try {
+      const result = await api.dedupeLegacyImages(false);
+      if (result.removable === 0) {
+        toast.info(
+          '没有发现旧版重复图片',
+          `已检查 ${formatNumber(result.scanned)} 张图片；当前版本生成的图片不会出现在清理范围内`,
+        );
+        return;
+      }
+      setCleanupPlan(result);
+      setCleanupOpen(true);
+    } catch (err) {
+      toast.error('检查旧版重复图片失败', errorMessage(err));
+    } finally {
+      setCheckingCleanup(false);
+    }
+  };
+
+  const applyCleanup = async () => {
+    setCleaning(true);
+    try {
+      const result = await api.dedupeLegacyImages(true);
+      setCleanupOpen(false);
+      setCleanupPlan(null);
+      const errors = result.fileErrors ?? 0;
+      const description =
+        `删除 ${formatNumber(result.removed ?? 0)} 张，保留 ${formatNumber(result.kept)} 张` +
+        (errors > 0 ? `；${formatNumber(errors)} 个文件删除失败，已保留对应记录` : '');
+      if (errors > 0) toast.info('清理完成，但有文件未能删除', description);
+      else toast.success('旧版重复图已清理', description);
+      reload();
+    } catch (err) {
+      toast.error('清理失败', errorMessage(err));
+    } finally {
+      setCleaning(false);
+    }
+  };
+
   return (
     <div>
       <PageHeader
@@ -163,6 +207,16 @@ export default function GalleryPage() {
               icon={<RefreshCw className="h-3.5 w-3.5" />}
             >
               刷新
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={checkingCleanup}
+              onClick={previewCleanup}
+              icon={<Trash2 className="h-3.5 w-3.5" />}
+              title="清理旧版把 partial 预览与最终图同时保存产生的重复项"
+            >
+              清理旧版重复
             </Button>
           </>
         }
@@ -391,6 +445,46 @@ export default function GalleryPage() {
         confirmLabel="删除图片"
         loading={deleting}
         onConfirm={() => void remove()}
+      />
+
+      <ConfirmDialog
+        open={cleanupOpen}
+        onOpenChange={(open) => {
+          if (cleaning) return;
+          setCleanupOpen(open);
+          if (!open) setCleanupPlan(null);
+        }}
+        title="清理旧版重复图片"
+        description={
+          cleanupPlan ? (
+            <>
+              <span className="block">
+                将删除 {formatNumber(cleanupPlan.removable)} 张旧版预览图，保留{' '}
+                {formatNumber(cleanupPlan.kept)} 张最终图，共 {formatNumber(cleanupPlan.groups)} 组。
+              </span>
+              <span className="mt-1.5 block text-[11.5px] text-muted">
+                只处理首次启动当前版本之前生成的图片；同一提示词、250ms 内成对出现的图片会删除较早的一张。
+              </span>
+              {cleanupPlan.skippedGroups > 0 ? (
+                <span className="mt-1.5 block text-[11.5px] text-muted">
+                  {formatNumber(cleanupPlan.skippedGroups)} 组数量不成对，已跳过，不会删除。
+                </span>
+              ) : null}
+              {cleanupPlan.sample && cleanupPlan.sample.length > 0 ? (
+                <span className="mt-1.5 block break-words rounded-lg bg-surface-2 px-2.5 py-2 text-[11px] text-muted">
+                  示例提示词：
+                  {cleanupPlan.sample
+                    .slice(0, 3)
+                    .map((item) => item.prompt)
+                    .join(' / ')}
+                </span>
+              ) : null}
+            </>
+          ) : null
+        }
+        confirmLabel="确认清理"
+        loading={cleaning}
+        onConfirm={() => void applyCleanup()}
       />
     </div>
   );

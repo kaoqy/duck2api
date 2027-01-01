@@ -146,6 +146,13 @@ async function start() {
   } catch (error) {
     logger.error('[boot] failed to load settings from db', { error: error.message });
   }
+  // 记录“旧版双写图片”的截止时间：之后生成的图片按新逻辑只保存最终图，
+  // 后台的一次性清理只用这个时间点之前的行，避免误删新数据。
+  try {
+    require('./src/image-dedupe').ensureLegacyImageCutoff(repo);
+  } catch (error) {
+    logger.warn('[boot] failed to record legacy image cutoff', { error: error.message });
+  }
 
   /* ---------------------------- 旧版 API Key ---------------------------- */
   const legacyKeyInfo = config.resolveLegacyApiKey();

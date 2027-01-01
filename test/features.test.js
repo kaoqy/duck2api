@@ -13,6 +13,11 @@ const { parseSubscription } = require('../duck-main/src/proxy/subscriptions');
 const { ObjectStorage, signAwsV4 } = require('../duck-main/src/object-storage');
 const { UpstreamManager, isRetryableUpstream } = require('../duck-main/src/proxy/manager');
 const { collectSse } = require('../duck-main/src/sse');
+const {
+  legacyKeptIds,
+  recordLegacyKeptIds,
+  planLegacyImageDedupe,
+} = require('../duck-main/src/image-dedupe');
 const { weightOf } = require('../duck-main/src/proxy/selection');
 
 /* ------------------------------ 订阅解析 ------------------------------ */
@@ -165,6 +170,49 @@ test('图片 SSE：只保留最终图并去重（partial 不写入画廊）', as
   const result = await collectSse(new Response(body));
   assert.equal(result.images.length, 1, 'partial 与重复 final 不应进入结果');
   assert.equal(result.images[0].b64Image, final);
+});
+
+test('旧版画廊重复清理：成对图片只删早期预览，奇数簇与跨窗口图片不处理', () => {
+  const rows = [
+    { id: 1, file: 'pair-1.jpg', prompt: 'corgi', model: 'gpt-image-2', key_id: 1, created_at: 1000 },
+    { id: 2, file: 'pair-2.jpg', prompt: 'corgi', model: 'gpt-image-2', key_id: 1, created_at: 1002 },
+    { id: 3, file: 'quad-1.jpg', prompt: 'paris', model: 'gpt-image-2', key_id: 1, created_at: 2000 },
+    { id: 4, file: 'quad-2.jpg', prompt: 'paris', model: 'gpt-image-2', key_id: 1, created_at: 2001 },
+    { id: 5, file: 'quad-3.jpg', prompt: 'paris', model: 'gpt-image-2', key_id: 1, created_at: 2002 },
+    { id: 6, file: 'quad-4.jpg', prompt: 'paris', model: 'gpt-image-2', key_id: 1, created_at: 2003 },
+    { id: 7, file: 'odd-1.jpg', prompt: 'lake', model: 'gpt-image-2', key_id: 1, created_at: 3000 },
+    { id: 8, file: 'odd-2.jpg', prompt: 'lake', model: 'gpt-image-2', key_id: 1, created_at: 3001 },
+    { id: 9, file: 'odd-3.jpg', prompt: 'lake', model: 'gpt-image-2', key_id: 1, created_at: 3002 },
+    { id: 10, file: 'far-1.jpg', prompt: 'city', model: 'gpt-image-2', key_id: 1, created_at: 4000 },
+    { id: 11, file: 'far-2.jpg', prompt: 'city', model: 'gpt-image-2', key_id: 1, created_at: 9000 },
+    { id: 12, file: 'new-1.jpg', prompt: 'fresh', model: 'gpt-image-2', key_id: 1, created_at: 11000 },
+    { id: 13, file: 'new-2.jpg', prompt: 'fresh', model: 'gpt-image-2', key_id: 1, created_at: 11001 },
+  ];
+  const plan = planLegacyImageDedupe(rows, { cutoffAt: 10500 });
+  assert.deepEqual(plan.removeRows.map((row) => row.id), [1, 3, 5]);
+  assert.deepEqual(plan.keepRows.map((row) => row.id), [2, 4, 6]);
+  assert.equal(plan.groups, 2, '成对簇与四张簇各算一组');
+  assert.equal(plan.skippedGroups, 1, '三张的奇数簇应跳过');
+  assert.equal(plan.candidates, 11, 'cutoff 之后的两张新图不参与清理');
+  assert.equal(plan.keepRows.some((row) => row.id >= 12), false);
+
+  const remaining = rows.filter((row) => ![1, 3, 5].includes(row.id));
+  const again = planLegacyImageDedupe(remaining, {
+    cutoffAt: 10500,
+    skipIds: new Set(plan.keepRows.map((row) => row.id)),
+  });
+  assert.equal(again.removeRows.length, 0, '已确认保留的 final 再次清理时不应被删除');
+
+  const store = new Map();
+  const fakeRepo = {
+    settings: {
+      get: (key) => (store.has(key) ? { key, value: store.get(key) } : null),
+      set: (key, value) => store.set(key, value),
+    },
+  };
+  recordLegacyKeptIds(fakeRepo, [2, 4]);
+  recordLegacyKeptIds(fakeRepo, [4, 6]);
+  assert.deepEqual([...legacyKeptIds(fakeRepo)].sort((a, b) => a - b), [2, 4, 6]);
 });
 
 /* --------------------------- 失败换代理判定 --------------------------- */

@@ -62,6 +62,28 @@ export interface ImageAsset {
   object_url?: string | null;
 }
 
+export interface ImageDedupeSample {
+  id: string | number;
+  file: string;
+  prompt: string;
+  created_at: number;
+}
+
+export interface ImageDedupeResult {
+  ok: boolean;
+  dryRun: boolean;
+  cutoffAt: number;
+  scanned: number;
+  candidates: number;
+  groups: number;
+  skippedGroups: number;
+  removable: number;
+  kept: number;
+  sample?: ImageDedupeSample[];
+  removed?: number;
+  fileErrors?: number;
+}
+
 export interface ProxyHealth {
   ok: boolean;
   latency_ms: number | null;
@@ -591,6 +613,13 @@ export const api = {
 
   deleteImage: (id: string) =>
     request<{ ok: true }>(`/images/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  dedupeLegacyImages: (apply: boolean) =>
+    request<ImageDedupeResult>('/images/dedupe-legacy', {
+      method: 'POST',
+      body: { apply },
+      retries: 0,
+    }),
 
   proxies: (signal?: AbortSignal) =>
     request<{ items: ProxyNode[]; mode: 'socks' | 'croxy'; socksEnabled?: boolean }>('/proxies', {
