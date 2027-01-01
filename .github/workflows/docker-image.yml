@@ -1,0 +1,91 @@
+name: docker-image
+
+# push 到 main / 打 v* tag / 手动触发 → 构建 linux/amd64 + linux/arm64 并推送到 GHCR。
+# 镜像名：ghcr.io/<owner>/<repo>（本仓库即 ghcr.io/kaoqy/duck2api）
+# Actions 自带 GITHUB_TOKEN，push 到 GHCR 不需要额外 secret。
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-image-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU（多架构构建）
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image metadata（tags/labels）
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=sha-,format=short
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            NODE_IMAGE=node:24-bookworm-slim
+
+      - name: Smoke test（amd64 起容器 → /admin/api/bootstrap）
+        # 用刚推送的 manifest digest 起一个 amd64 容器，确认镜像可运行、后台端点可访问。
+        run: |
+          set -euo pipefail
+          IMAGE="${REGISTRY}/${IMAGE_NAME}@${{ steps.build.outputs.digest }}"
+          docker pull "$IMAGE"
+          docker run -d --name smoke -p 8899:8899 "$IMAGE"
+          cleanup() { docker rm -f smoke >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          ok=0
+          for i in $(seq 1 60); do
+            if curl -fsS --max-time 3 http://127.0.0.1:8899/admin/api/bootstrap >/tmp/bootstrap.json 2>/dev/null; then
+              ok=1
+              break
+            fi
+            sleep 2
+          done
+          echo "bootstrap: $(cat /tmp/bootstrap.json 2>/dev/null || echo '<none>')"
+          docker logs smoke --tail 50 || true
+          [ "$ok" = "1" ] || { echo "smoke test failed"; exit 1; }
