@@ -155,6 +155,16 @@ async function main() {
     }
   });
 
+  await check('GET /v1/models/:id 返回单个模型，未知模型 404', async () => {
+    const one = await request(`${base}/v1/models/gpt-image-2`);
+    assert.equal(one.status, 200);
+    assert.equal(one.json.id, 'gpt-image-2');
+    assert.equal(one.json.object, 'model');
+    const missing = await request(`${base}/v1/models/not-a-model`);
+    assert.equal(missing.status, 404);
+    assert.equal(missing.json.error.code, 'ERR_MODEL_NOT_FOUND');
+  });
+
   await check('GET /models 结构与旧版一致', async () => {
     const { status, json } = await request(`${base}/models`);
     assert.equal(status, 200);

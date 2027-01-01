@@ -171,7 +171,7 @@ export function useCopy(timeout = 2500) {
 export function useDocumentTitle(title?: string) {
   useEffect(() => {
     const prev = document.title;
-    if (title) document.title = `${title} · DuckAI 管理后台`;
+    if (title) document.title = `${title} · Duck2Api`;
     return () => {
       document.title = prev;
     };

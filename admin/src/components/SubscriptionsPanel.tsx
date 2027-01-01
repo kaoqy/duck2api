@@ -7,28 +7,46 @@ import {
   Plus,
   RefreshCw,
   Trash2,
-  Waypoints,
 } from 'lucide-react';
 import { api, errorMessage, type ProxySubscription } from '@/lib/api';
-import { cn } from '@/lib/cn';
 import { formatNumber, formatRelative } from '@/lib/format';
 import { useAsync } from '@/lib/hooks';
 import { useToast } from '@/lib/toast';
-import { Button } from '@/components/ui/Button';
-import { FieldError, Input, Label, Switch } from '@/components/ui/Field';
-import { EmptyState, ErrorState, Skeleton } from '@/components/ui/Feedback';
-import { ConfirmDialog, Drawer } from '@/components/ui/Overlay';
-import { Badge, Card } from '@/components/ui/Surface';
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  Drawer,
+  EmptyState,
+  ErrorState,
+  FieldError,
+  Input,
+  Label,
+  Skeleton,
+  Switch,
+} from '@/components/kit';
 
-function formatInterval(seconds: number): string {
+function intervalText(seconds: number): string {
   const sec = Math.max(0, Number(seconds) || 0);
   if (sec >= 3600 && sec % 3600 === 0) return `${sec / 3600} 小时`;
   if (sec >= 60) return `${Math.round(sec / 60)} 分钟`;
   return `${sec} 秒`;
 }
 
-/** 代理订阅：从 URL 自动拉取 SOCKS 节点，按间隔更新并写进代理池。 */
-export function SubscriptionsPanel({ onSynced }: { onSynced?: () => void }) {
+function nextText(ts: number | null): string {
+  if (!ts) return '—';
+  const diff = ts - Date.now();
+  if (diff <= 0) return '即将同步';
+  const minutes = Math.ceil(diff / 60_000);
+  if (minutes < 60) return `${minutes} 分钟后`;
+  const hours = Math.ceil(minutes / 60);
+  if (hours < 24) return `${hours} 小时后`;
+  return `${Math.ceil(hours / 24)} 天后`;
+}
+
+/** 代理订阅：按 URL 和间隔自动把 SOCKS 节点同步进代理池。 */
+export function SubscriptionsPanel({ onChanged }: { onChanged?: () => void }) {
   const toast = useToast();
   const subs = useAsync((signal) => api.proxySubscriptions(signal), [], { refreshMs: 30_000 });
   const [syncingId, setSyncingId] = useState<number | null>(null);
@@ -40,6 +58,11 @@ export function SubscriptionsPanel({ onSynced }: { onSynced?: () => void }) {
 
   const items = subs.data?.items ?? [];
 
+  const refreshAll = () => {
+    subs.reload();
+    onChanged?.();
+  };
+
   const syncOne = async (sub: ProxySubscription) => {
     setSyncingId(sub.id);
     try {
@@ -49,8 +72,7 @@ export function SubscriptionsPanel({ onSynced }: { onSynced?: () => void }) {
       } else {
         toast.error('同步失败', res.error ?? sub.name);
       }
-      subs.reload();
-      onSynced?.();
+      refreshAll();
     } catch (err) {
       toast.error('同步失败', errorMessage(err));
     } finally {
@@ -62,10 +84,9 @@ export function SubscriptionsPanel({ onSynced }: { onSynced?: () => void }) {
     setSyncingAll(true);
     try {
       const res = await api.syncAllProxySubscriptions();
-      const ok = res.results.filter((r) => r.ok).length;
+      const ok = res.results.filter((item) => item.ok).length;
       toast.success('全部同步完成', `${ok} / ${res.results.length} 个订阅成功`);
-      subs.reload();
-      onSynced?.();
+      refreshAll();
     } catch (err) {
       toast.error('同步失败', errorMessage(err));
     } finally {
@@ -77,8 +98,7 @@ export function SubscriptionsPanel({ onSynced }: { onSynced?: () => void }) {
     try {
       await api.updateProxySubscription(sub.id, { enabled });
       toast.success(enabled ? '订阅已启用' : '订阅已暂停', sub.name);
-      subs.reload();
-      onSynced?.();
+      refreshAll();
     } catch (err) {
       toast.error('操作失败', errorMessage(err));
     }
@@ -91,8 +111,7 @@ export function SubscriptionsPanel({ onSynced }: { onSynced?: () => void }) {
       await api.deleteProxySubscription(pendingDelete.id);
       toast.success('订阅已删除', pendingDelete.name);
       setPendingDelete(null);
-      subs.reload();
-      onSynced?.();
+      refreshAll();
     } catch (err) {
       toast.error('删除失败', errorMessage(err));
     } finally {
@@ -101,25 +120,20 @@ export function SubscriptionsPanel({ onSynced }: { onSynced?: () => void }) {
   };
 
   return (
-    <section className="mb-6">
-      <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="flex items-center gap-2 text-[14px] font-semibold text-fg">
-            <Waypoints className="h-4 w-4 text-faint" aria-hidden />
-            代理订阅
-          </h2>
-          <p className="mt-1 text-[12px] text-muted">
-            粘贴机场订阅 URL，后台按设定间隔自动拉取并热更新代理池；支持 base64、明文 URI、Clash YAML 与 JSON。
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
+    <div>
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="max-w-3xl text-[12.5px] leading-5 text-muted">
+          填订阅 URL 与自动更新间隔，服务会按间隔拉取并热更新代理池。支持 base64、明文 URI、Clash YAML 与 JSON，
+          非 SOCKS 协议会自动跳过。
+        </p>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           {items.length > 0 ? (
             <Button
               size="sm"
               variant="secondary"
               loading={syncingAll}
               onClick={() => void syncAll()}
-              icon={<RefreshCw className={cn('h-3.5 w-3.5', syncingAll && 'animate-spin')} />}
+              icon={<RefreshCw className="h-3.5 w-3.5" />}
             >
               全部同步
             </Button>
@@ -138,22 +152,26 @@ export function SubscriptionsPanel({ onSynced }: { onSynced?: () => void }) {
         </div>
       </div>
 
-      {subs.status === 'loading' && !subs.data ? (
-        <Card className="p-5">
-          <Skeleton className="h-4 w-40" />
-          <Skeleton className="mt-3 h-3 w-64" />
-          <Skeleton className="mt-5 h-8 w-full" />
-        </Card>
-      ) : subs.status === 'error' && !subs.data ? (
+      {subs.status === 'error' && !subs.data ? (
         <Card>
           <ErrorState title="订阅列表加载失败" error={subs.error} onRetry={subs.reload} />
         </Card>
+      ) : subs.status === 'loading' && !subs.data ? (
+        <div className="space-y-3">
+          {Array.from({ length: 2 }).map((_, index) => (
+            <Card key={index} className="p-4">
+              <Skeleton className="h-4 w-40" />
+              <Skeleton className="mt-3 h-3 w-64" />
+              <Skeleton className="mt-4 h-8 w-full" />
+            </Card>
+          ))}
+        </div>
       ) : items.length === 0 ? (
         <Card>
           <EmptyState
             icon={Link2}
             title="还没有代理订阅"
-            description="添加订阅 URL 后，按设定的自动更新间隔把订阅里的 SOCKS 节点写入代理池。"
+            description="添加订阅 URL 后，按设定的间隔把订阅里的 SOCKS 节点写入代理池。"
             action={
               <Button
                 size="sm"
@@ -170,65 +188,54 @@ export function SubscriptionsPanel({ onSynced }: { onSynced?: () => void }) {
           />
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="space-y-3">
           {items.map((sub) => (
-            <Card key={sub.id} className="flex flex-col p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <Link2 className="h-3.5 w-3.5 shrink-0 text-faint" aria-hidden />
-                    <p className="truncate text-[13px] font-semibold text-fg">{sub.name}</p>
-                    {!sub.enabled ? <Badge tone="neutral">已暂停</Badge> : null}
-                    {sub.enabled && sub.last_error ? <Badge tone="warn">同步异常</Badge> : null}
+            <Card key={sub.id} className="p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link2 className="h-4 w-4 shrink-0 text-faint" aria-hidden />
+                    <p className="truncate text-[13.5px] font-medium text-fg">{sub.name}</p>
+                    {!sub.enabled ? <Badge>已暂停</Badge> : null}
+                    {sub.enabled && sub.last_error ? <Badge tone="red">同步异常</Badge> : null}
+                    <Badge tone="gray">{formatNumber(sub.proxy_count)} 个节点</Badge>
                   </div>
-                  <p className="mono mt-1 truncate text-[11px] text-faint" title={sub.url}>
+                  <p className="mono mt-1 truncate text-[11.5px] text-faint" title={sub.url}>
                     {sub.url}
                   </p>
                 </div>
                 <Switch
                   checked={sub.enabled}
-                  onCheckedChange={(v) => void toggle(sub, v)}
+                  onCheckedChange={(value) => void toggle(sub, value)}
                   label={`${sub.enabled ? '暂停' : '启用'}订阅 ${sub.name}`}
                 />
               </div>
 
-              <div className="mt-3 grid grid-cols-2 gap-2 rounded-lg border border-line bg-white/[0.015] px-3 py-2 text-[11px]">
-                <div>
-                  <p className="text-faint">节点数</p>
-                  <p className="nums mt-0.5 text-[12.5px] text-fg">{formatNumber(sub.proxy_count)}</p>
-                </div>
-                <div>
-                  <p className="text-faint">自动更新</p>
-                  <p className="mt-0.5 flex items-center gap-1 text-[12px] text-fg">
-                    <Clock className="h-3 w-3 text-faint" aria-hidden />
-                    每 {formatInterval(sub.interval_sec)}
-                  </p>
-                </div>
-                <div className="col-span-2">
-                  <p className="text-faint">最近同步</p>
-                  <p className="mt-0.5 text-[11.5px] text-muted">
-                    {sub.last_fetch_at ? formatRelative(sub.last_fetch_at) : '尚未同步'}
-                    {sub.next_fetch_at && sub.enabled
-                      ? ` · 下次 ${formatRelative(sub.next_fetch_at)}`
-                      : ''}
-                  </p>
-                </div>
+              <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11.5px] text-muted">
+                <span className="flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5 text-faint" aria-hidden />
+                  每 {intervalText(sub.interval_sec)}更新
+                </span>
+                <span>
+                  最近同步：{sub.last_fetch_at ? formatRelative(sub.last_fetch_at) : '尚未同步'}
+                  {sub.enabled && sub.next_fetch_at ? ` · 下次 ${nextText(sub.next_fetch_at)}` : ''}
+                </span>
               </div>
 
               {sub.last_error ? (
-                <p className="mt-2 line-clamp-2 rounded-lg border border-danger/20 bg-danger-soft px-2.5 py-1.5 text-[11px] leading-4 text-danger">
-                  <AlertTriangle className="mr-1 inline h-3 w-3 align-[-2px]" aria-hidden />
-                  {sub.last_error}
+                <p className="mt-2 flex items-start gap-1.5 rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-[11.5px] leading-4 text-danger">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                  <span className="break-words">{sub.last_error}</span>
                 </p>
               ) : null}
 
-              <div className="mt-3 flex items-center justify-end gap-1 border-t border-line pt-3">
+              <div className="mt-3 flex flex-wrap items-center justify-end gap-1 border-t border-line pt-3">
                 <Button
                   size="sm"
                   variant="secondary"
                   loading={syncingId === sub.id}
                   onClick={() => void syncOne(sub)}
-                  icon={<RefreshCw className={cn('h-3.5 w-3.5', syncingId === sub.id && 'animate-spin')} />}
+                  icon={<RefreshCw className="h-3.5 w-3.5" />}
                 >
                   立即同步
                 </Button>
@@ -240,17 +247,14 @@ export function SubscriptionsPanel({ onSynced }: { onSynced?: () => void }) {
                     setDrawerOpen(true);
                   }}
                   icon={<Pencil className="h-3.5 w-3.5" />}
-                  aria-label={`编辑订阅 ${sub.name}`}
                 >
                   编辑
                 </Button>
                 <Button
                   size="sm"
-                  variant="ghost"
-                  className="text-danger hover:bg-danger/10"
+                  variant="danger-ghost"
                   onClick={() => setPendingDelete(sub)}
                   icon={<Trash2 className="h-3.5 w-3.5" />}
-                  aria-label={`删除订阅 ${sub.name}`}
                 >
                   删除
                 </Button>
@@ -266,7 +270,7 @@ export function SubscriptionsPanel({ onSynced }: { onSynced?: () => void }) {
         editing={editing}
         onSaved={() => {
           subs.reload();
-          onSynced?.();
+          onChanged?.();
         }}
       />
 
@@ -276,15 +280,15 @@ export function SubscriptionsPanel({ onSynced }: { onSynced?: () => void }) {
         title="删除代理订阅？"
         description={
           <>
-            订阅 <span className="mono text-fg">{pendingDelete?.name}</span> 及其导入的{' '}
-            {formatNumber(pendingDelete?.proxy_count ?? 0)} 个节点都会被移除，已手动修改过的节点也会一起删除。
+            订阅 <span className="mono text-fg">{pendingDelete?.name}</span> 及它导入的{' '}
+            {formatNumber(pendingDelete?.proxy_count ?? 0)} 个节点都会被移除。
           </>
         }
-        confirmLabel="删除"
+        confirmLabel="删除订阅"
         loading={deleting}
         onConfirm={() => void remove()}
       />
-    </section>
+    </div>
   );
 }
 
@@ -302,7 +306,7 @@ function SubscriptionDrawer({
   const toast = useToast();
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
-  const [interval, setIntervalSec] = useState('1800');
+  const [minutes, setMinutes] = useState('30');
   const [userAgent, setUserAgent] = useState('');
   const [enabled, setEnabled] = useState(true);
   const [submitted, setSubmitted] = useState(false);
@@ -314,13 +318,13 @@ function SubscriptionDrawer({
     if (editing) {
       setName(editing.name);
       setUrl(editing.url);
-      setIntervalSec(String(editing.interval_sec));
+      setMinutes(String(Math.max(1, Math.round(editing.interval_sec / 60))));
       setUserAgent(editing.user_agent ?? '');
       setEnabled(editing.enabled);
     } else {
       setName('');
       setUrl('');
-      setIntervalSec('1800');
+      setMinutes('30');
       setUserAgent('');
       setEnabled(true);
     }
@@ -329,15 +333,17 @@ function SubscriptionDrawer({
   }, [open, editing]);
 
   const nameError = submitted && !name.trim() ? '请输入订阅名称' : null;
-  const urlError = submitted && !/^https?:\/\//i.test(url.trim()) ? '请输入 http(s) 订阅 URL' : null;
-  const intervalNumber = Number(interval);
+  const urlError =
+    submitted && !/^https?:\/\//i.test(url.trim()) ? '请输入 http(s) 订阅 URL' : null;
+  const minutesNumber = Number(minutes);
   const intervalError =
-    submitted && (!Number.isFinite(intervalNumber) || intervalNumber < 60 || intervalNumber > 604800)
-      ? '自动更新间隔需在 60–604800 秒之间'
+    submitted &&
+    (!Number.isFinite(minutesNumber) || minutesNumber < 1 || minutesNumber > 10080)
+      ? '自动更新间隔需在 1–10080 分钟之间'
       : null;
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
     setSubmitted(true);
     setServerError(null);
     if (nameError || urlError || intervalError) return;
@@ -346,7 +352,7 @@ function SubscriptionDrawer({
       const payload = {
         name: name.trim(),
         url: url.trim(),
-        interval_sec: Math.round(intervalNumber),
+        interval_sec: Math.round(minutesNumber * 60),
         user_agent: userAgent.trim(),
         enabled,
       };
@@ -355,7 +361,7 @@ function SubscriptionDrawer({
         toast.success('订阅已更新', name.trim());
       } else {
         await api.createProxySubscription(payload);
-        toast.success('订阅已添加', enabled ? '正在后台拉取节点' : '已保存，启用后开始同步');
+        toast.success('订阅已添加', enabled ? '正在后台同步节点' : '启用后会开始同步');
       }
       onOpenChange(false);
       onSaved();
@@ -371,13 +377,13 @@ function SubscriptionDrawer({
       open={open}
       onOpenChange={onOpenChange}
       title={editing ? '编辑代理订阅' : '新增代理订阅'}
-      description="订阅内容会按自动更新间隔在后台拉取；保存后若已启用会立即同步一次。"
+      description="保存后若已启用会立即同步一次；也可以稍后在列表里手动同步。"
       footer={
         <>
           <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>
             取消
           </Button>
-          <Button variant="primary" loading={busy} type="submit" form="subscription-form">
+          <Button variant="primary" type="submit" form="subscription-form" loading={busy}>
             {editing ? '保存修改' : '添加订阅'}
           </Button>
         </>
@@ -392,7 +398,7 @@ function SubscriptionDrawer({
             id="sub-name"
             value={name}
             invalid={Boolean(nameError)}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(event) => setName(event.target.value)}
             placeholder="例如：主机场订阅"
             autoFocus
             disabled={busy}
@@ -408,60 +414,61 @@ function SubscriptionDrawer({
             id="sub-url"
             value={url}
             invalid={Boolean(urlError)}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://example.com/subscription?token=..."
+            onChange={(event) => setUrl(event.target.value)}
+            placeholder="https://example.com/subscription"
             className="mono text-[12px]"
             disabled={busy}
           />
           <FieldError>{urlError}</FieldError>
-          <p className="mt-1.5 text-[11px] text-faint">
+          <p className="mt-1.5 text-[11.5px] leading-4 text-faint">
             仅支持 http/https；解析 base64、明文 URI、Clash YAML、JSON，非 SOCKS 节点会被跳过。
           </p>
         </div>
 
         <div>
-          <Label htmlFor="sub-interval" required>
-            自动更新间隔（秒）
+          <Label htmlFor="sub-interval" required hint="最短 1 分钟">
+            自动更新间隔（分钟）
           </Label>
           <Input
             id="sub-interval"
-            type="text"
             inputMode="numeric"
-            value={interval}
+            value={minutes}
             invalid={Boolean(intervalError)}
-            onChange={(e) => setIntervalSec(e.target.value.replace(/[^\d]/g, ''))}
-            placeholder="1800"
+            onChange={(event) => setMinutes(event.target.value.replace(/[^\d]/g, ''))}
+            placeholder="30"
             disabled={busy}
           />
           <FieldError>{intervalError}</FieldError>
-          <p className="mt-1.5 text-[11px] text-faint">
-            最短 60 秒，最长 7 天；当前约每 {formatInterval(Number(interval) || 0)} 更新一次。
+          <p className="mt-1.5 text-[11.5px] leading-4 text-faint">
+            按此间隔在后台拉取订阅并更新节点；最长 7 天。
           </p>
         </div>
 
         <div>
-          <Label htmlFor="sub-ua">User-Agent（可选）</Label>
+          <Label htmlFor="sub-ua" hint="可选">
+            User-Agent
+          </Label>
           <Input
             id="sub-ua"
             value={userAgent}
-            onChange={(e) => setUserAgent(e.target.value)}
-            placeholder="部分机场按 UA 返回不同格式"
+            onChange={(event) => setUserAgent(event.target.value)}
+            placeholder="部分订阅源按 UA 返回不同格式"
             disabled={busy}
           />
         </div>
 
-        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-line bg-white/[0.02] px-3.5 py-3">
+        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-line px-3.5 py-3">
           <span>
             <span className="block text-[12.5px] text-fg">启用自动同步</span>
-            <span className="mt-0.5 block text-[11px] text-faint">
-              开启后按间隔在后台同步；关闭后保留现有节点，不再更新。
+            <span className="mt-0.5 block text-[11.5px] text-faint">
+              关闭后保留现有节点，但不再更新。
             </span>
           </span>
           <Switch checked={enabled} onCheckedChange={setEnabled} label="启用自动同步" />
         </label>
 
         {serverError ? (
-          <p className="rounded-lg border border-danger/25 bg-danger-soft px-3 py-2 text-[12px] text-danger">
+          <p className="rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-[12px] leading-5 text-danger">
             {serverError}
           </p>
         ) : null}

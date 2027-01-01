@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
@@ -20,22 +28,10 @@ interface ToastApi {
 
 const ToastContext = createContext<ToastApi | null>(null);
 
-const KIND_STYLE: Record<ToastKind, { icon: typeof CheckCircle2; wrap: string; iconCls: string }> = {
-  success: {
-    icon: CheckCircle2,
-    wrap: 'border-accent/25',
-    iconCls: 'text-accent',
-  },
-  error: {
-    icon: AlertCircle,
-    wrap: 'border-danger/30',
-    iconCls: 'text-danger',
-  },
-  info: {
-    icon: Info,
-    wrap: 'border-info/25',
-    iconCls: 'text-info',
-  },
+const KIND: Record<ToastKind, { icon: typeof CheckCircle2; cls: string }> = {
+  success: { icon: CheckCircle2, cls: 'text-success' },
+  error: { icon: AlertCircle, cls: 'text-danger' },
+  info: { icon: Info, cls: 'text-info' },
 };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -43,60 +39,58 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const seq = useRef(0);
 
   const dismiss = useCallback((id: number) => {
-    setItems((prev) => prev.filter((t) => t.id !== id));
+    setItems((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
   const show = useCallback(
     (kind: ToastKind, title: string, description?: string) => {
       const id = ++seq.current;
       setItems((prev) => [...prev.slice(-3), { id, kind, title, description }]);
-      window.setTimeout(() => dismiss(id), kind === 'error' ? 5200 : 3200);
+      window.setTimeout(() => dismiss(id), kind === 'error' ? 6000 : 3600);
     },
     [dismiss],
   );
 
-  const apiValue = useMemo<ToastApi>(
+  const value = useMemo<ToastApi>(
     () => ({
       show,
-      success: (t, d) => show('success', t, d),
-      error: (t, d) => show('error', t, d),
-      info: (t, d) => show('info', t, d),
+      success: (title, description) => show('success', title, description),
+      error: (title, description) => show('error', title, description),
+      info: (title, description) => show('info', title, description),
     }),
     [show],
   );
 
   return (
-    <ToastContext.Provider value={apiValue}>
+    <ToastContext.Provider value={value}>
       {children}
       <div
         aria-live="polite"
-        aria-atomic="false"
-        className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+76px)] z-[90] flex flex-col items-center gap-2 px-4 md:inset-x-auto md:bottom-6 md:right-6 md:items-end md:px-0"
+        className="pointer-events-none fixed inset-x-4 top-20 z-[100] flex flex-col items-stretch gap-2 sm:inset-x-auto sm:right-6 sm:items-end"
       >
         {items.map((item) => {
-          const kind = KIND_STYLE[item.kind];
-          const Icon = kind.icon;
+          const meta = KIND[item.kind];
+          const Icon = meta.icon;
           return (
             <div
               key={item.id}
               role="status"
-              className={cn(
-                'toast-enter pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-xl border bg-surface/95 px-3.5 py-3 text-sm shadow-pop backdrop-blur-md',
-                kind.wrap,
-              )}
+              className="pointer-events-auto flex w-full max-w-sm animate-fade-up items-start gap-2.5 rounded-xl border border-line bg-surface px-3.5 py-3 shadow-pop"
             >
-              <Icon className={cn('mt-0.5 h-4 w-4 shrink-0', kind.iconCls)} strokeWidth={2} />
+              <Icon className={cn('mt-0.5 h-4 w-4 shrink-0', meta.cls)} aria-hidden />
               <div className="min-w-0 flex-1">
-                <p className="font-medium leading-5 text-fg">{item.title}</p>
+                <p className="text-[13px] font-medium leading-5 text-fg">{item.title}</p>
                 {item.description ? (
-                  <p className="mt-0.5 text-[12.5px] leading-5 text-muted">{item.description}</p>
+                  <p className="mt-0.5 break-words text-[12px] leading-5 text-muted">
+                    {item.description}
+                  </p>
                 ) : null}
               </div>
               <button
                 type="button"
                 aria-label="关闭提示"
                 onClick={() => dismiss(item.id)}
-                className="-m-1 rounded-md p-1 text-faint transition-colors hover:text-fg"
+                className="-mr-1 -mt-1 rounded-md p-1 text-faint transition-colors hover:bg-surface-3 hover:text-fg"
               >
                 <X className="h-3.5 w-3.5" />
               </button>

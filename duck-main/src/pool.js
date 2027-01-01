@@ -9,6 +9,7 @@ const { MODELS, FREE_MODELS, findModel: findModelInfo } = require('./models');
 function isSessionError(error) {
   if (!error) return false;
   if (error.status === 418) return true;
+  if (error.code === 'ERR_HTML_CHALLENGE') return true;
   if (error.code === 'ERR_CAPTCHA_UNAVAILABLE') return true;
   if (error.code === 'ERR_CAPTCHA_SOLVE') return true;
   if (error.code === 'ERR_CAPTCHA_REJECTED') return true;

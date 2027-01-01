@@ -521,6 +521,14 @@ test('proxies：CRUD + 探测服务未就绪时 503（不假装成功）+ 就绪
   assert.equal(res.json.item.weight, 2);
   assert.equal(res.json.item.password, undefined, '不能回显密码');
   const id = res.json.item.id;
+  // 边缘代理 502 时客户端会重试 POST；完全相同的节点必须幂等，不能产生重复记录
+  res = await api('POST', '/admin/api/proxies', {
+    cookie: cookieA,
+    body: { label: 'HK-1', host: '1.2.3.4', port: 1080, type: 'socks5', weight: 2 },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.json.deduped, true);
+  assert.equal(res.json.item.id, id);
 
   res = await api('POST', '/admin/api/proxies', { cookie: cookieA, body: { label: 'x', host: 'http://a', port: 1 } });
   assert.equal(res.status, 400);

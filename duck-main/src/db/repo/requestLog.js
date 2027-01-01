@@ -22,6 +22,17 @@ function normalizeKind(value) {
   return KINDS.has(text) ? text : 'other';
 }
 
+
+/** 错误码只允许短标识符；旧版本可能把上游 HTML 整页写进 error_code，这里统一兜底。 */
+function cleanErrorCode(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const text = String(value).replace(/\s+/g, ' ').trim();
+  if (!text || text.length > 80 || /[<>]/.test(text) || !/^[A-Za-z0-9_.:-]+$/.test(text)) {
+    return 'ERR_UPSTREAM';
+  }
+  return text;
+}
+
 function normalize(row = {}) {
   return [
     Number(row.ts || nowMs()),
@@ -40,7 +51,7 @@ function normalize(row = {}) {
     row.key_name ? String(row.key_name).slice(0, 120) : null,
     num(row.proxy_id),
     row.model ? String(row.model).slice(0, 120) : null,
-    row.error_code ? String(row.error_code).slice(0, 120) : null,
+    cleanErrorCode(row.error_code),
     row.err_msg ? String(row.err_msg).slice(0, 500) : null,
     num(row.prompt_chars),
     num(row.completion_chars),
@@ -132,7 +143,7 @@ function toPublic(row) {
     key_name: row.key_name,
     proxy_id: row.proxy_id,
     model: row.model ? normalizeModelId(row.model) : null,
-    error_code: row.error_code,
+    error_code: cleanErrorCode(row.error_code),
     err_msg: row.err_msg,
     tokens_est: row.tokens_est,
     resp_bytes: row.resp_bytes,

@@ -114,7 +114,8 @@ function createV1Router(deps) {
       client_wait_ms: null,
       key_id: keyId || null,
       proxy_id: proxyId(),
-      error_code: errorCode || null,
+      error_code:
+        errorCode && /^[A-Za-z0-9_.:-]{1,80}$/.test(String(errorCode)) ? String(errorCode) : null,
       retry_count: retryCount || 0,
     });
     const slowMs = Number(config.value('log.slowRequestMs')) || 10000;
@@ -142,6 +143,19 @@ function createV1Router(deps) {
     return 502;
   }
 
+  function safeErrorMessage(error) {
+    const text = String((error && error.message) || error || 'upstream error')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return text.length > 500 ? `${text.slice(0, 500)}…` : text || 'upstream error';
+  }
+
+  function safeErrorCode(error) {
+    const raw = String((error && error.code) || 'ERR_UPSTREAM');
+    return /^[A-Za-z0-9_.:-]{1,80}$/.test(raw) ? raw : 'ERR_UPSTREAM';
+  }
+
   function sendError(res, error, extraHeaders = {}) {
     const status = statusOf(error);
     for (const [name, value] of Object.entries(extraHeaders)) {
@@ -151,7 +165,7 @@ function createV1Router(deps) {
     if (error && error.queueDepth != null) res.set('X-Queue-Depth', String(error.queueDepth));
     res.status(status).json({
       error: {
-        message: (error && error.message) || String(error),
+        message: safeErrorMessage(error),
         type:
           status === 401
             ? 'authentication_error'
@@ -163,15 +177,15 @@ function createV1Router(deps) {
                   ? 'service_unavailable'
                   : 'upstream_error',
         param: null,
-        code: (error && error.code) || 'ERR_UPSTREAM',
+        code: safeErrorCode(error),
       },
     });
   }
 
   /* ------------------------------ /health 等 ------------------------------ */
 
-  router.get('/v1/models', (req, res) => {
-    const data = modelList().map((model) => ({
+  function openAiModel(model) {
+    return {
       id: model.id,
       object: 'model',
       created: 0,
@@ -189,8 +203,28 @@ function createV1Router(deps) {
             supports_edits: !!model.supportsEdits,
           }
         : {}),
-    }));
-    res.json({ object: 'list', data });
+    };
+  }
+
+  router.get('/v1/models', (req, res) => {
+    res.json({ object: 'list', data: modelList().map(openAiModel) });
+  });
+
+  router.get('/v1/models/:id', (req, res) => {
+    const requested = String(req.params.id || '').trim();
+    const normalized = require('../models').normalizeModelId(requested);
+    const model = modelList().find((item) => item.id === requested || item.id === normalized);
+    if (!model) {
+      return res.status(404).json({
+        error: {
+          message: `model '${requested}' not found`,
+          type: 'invalid_request_error',
+          param: 'model',
+          code: 'ERR_MODEL_NOT_FOUND',
+        },
+      });
+    }
+    return res.json(openAiModel(model));
   });
 
   router.get('/models', (req, res) => {
@@ -379,7 +413,7 @@ function createV1Router(deps) {
               } catch (error) {
                 deadline.clear();
                 if (!isClientError(error)) breaker.recordFailure();
-                metrics.inc('upstream_errors_total', { code: (error && error.code) || 'ERR_UPSTREAM' });
+                metrics.inc('upstream_errors_total', { code: safeErrorCode(error) });
                 throw error;
               } finally {
                 deadline.clear();
@@ -644,7 +678,7 @@ function createV1Router(deps) {
               });
             } catch (error) {
               if (!isClientError(error)) breaker.recordFailure();
-              metrics.inc('upstream_errors_total', { code: (error && error.code) || 'ERR_UPSTREAM' });
+              metrics.inc('upstream_errors_total', { code: safeErrorCode(error) });
               const status = statusOf(error);
               const errorPayload = {
                 error: {
@@ -765,7 +799,7 @@ function createV1Router(deps) {
           return { results: out, queueMs: ctx.waited, upstreamMs: Date.now() - upstreamStarted };
         } catch (error) {
           if (!isClientError(error)) breaker.recordFailure();
-          metrics.inc('upstream_errors_total', { code: (error && error.code) || 'ERR_UPSTREAM' });
+          metrics.inc('upstream_errors_total', { code: safeErrorCode(error) });
           throw error;
         } finally {
           deadline.clear();

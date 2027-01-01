@@ -1,48 +1,54 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
 import { api, errorMessage } from '@/lib/api';
 import { useToast } from '@/lib/toast';
 import { evaluatePassword, PasswordStrength } from '@/components/PasswordStrength';
-import { Button } from '@/components/ui/Button';
-import { FieldError, Input, Label } from '@/components/ui/Field';
-import { Dialog } from '@/components/ui/Overlay';
+import { Button, FieldError, Input, Label, Modal } from '@/components/kit';
 
-export function PasswordDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+export function PasswordDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const toast = useToast();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [reveal, setReveal] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
-  const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
     if (!open) {
       setCurrent('');
       setNext('');
       setConfirm('');
-      setReveal(false);
-      setServerError(null);
       setSubmitted(false);
+      setServerError(null);
     }
   }, [open]);
 
-  const evaluation = evaluatePassword(next);
-  const mismatch = confirm.length > 0 && confirm !== next;
   const currentError = submitted && !current ? '请输入当前密码' : null;
-  const nextError = submitted && !evaluation.valid ? '新密码不满足强度要求' : null;
-  const confirmError = submitted && !mismatch && !confirm ? '请再次输入新密码' : mismatch ? '两次输入不一致' : null;
+  const nextError = submitted && !evaluatePassword(next).valid ? '请设置满足强度要求的新密码' : null;
+  const confirmError =
+    confirm.length > 0 && confirm !== next
+      ? '两次输入不一致'
+      : submitted && !confirm
+        ? '请再次输入新密码'
+        : null;
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
     setSubmitted(true);
     setServerError(null);
-    if (!current || !evaluation.valid || next !== confirm) return;
+    if (currentError || nextError || confirmError) return;
+    if (!current || !evaluatePassword(next).valid || next !== confirm) return;
+
     setBusy(true);
     try {
       await api.changePassword({ current, password: next });
-      toast.success('密码已更新', '其他设备的登录会话已失效');
+      toast.success('密码已修改', '其他会话已失效，请使用新密码重新登录');
       onOpenChange(false);
     } catch (err) {
       setServerError(errorMessage(err));
@@ -52,79 +58,79 @@ export function PasswordDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   };
 
   return (
-    <Dialog
+    <Modal
       open={open}
       onOpenChange={onOpenChange}
-      title="修改密码"
-      description="更新后其他会话将立即失效，需要使用新密码重新登录。"
+      title="修改管理员密码"
+      description="修改后其他已登录会话会失效，需要使用新密码重新登录。"
       footer={
         <>
           <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>
             取消
           </Button>
-          <Button variant="primary" loading={busy} onClick={submit} type="submit" form="password-form">
-            更新密码
+          <Button variant="primary" type="submit" form="password-form" loading={busy}>
+            保存新密码
           </Button>
         </>
       }
     >
       <form id="password-form" onSubmit={submit} noValidate className="space-y-4">
         <div>
-          <Label htmlFor="pwd-current" required>
+          <Label htmlFor="password-current" required>
             当前密码
           </Label>
-          <div className="relative">
-            <Input
-              id="pwd-current"
-              type={reveal ? 'text' : 'password'}
-              autoComplete="current-password"
-              value={current}
-              invalid={Boolean(currentError)}
-              onChange={(e) => setCurrent(e.target.value)}
-              className="pr-10"
-            />
-            <button
-              type="button"
-              onClick={() => setReveal((v) => !v)}
-              aria-label={reveal ? '隐藏密码' : '显示密码'}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-faint transition-colors hover:text-fg"
-            >
-              {reveal ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            </button>
-          </div>
+          <Input
+            id="password-current"
+            type="password"
+            autoComplete="current-password"
+            value={current}
+            invalid={Boolean(currentError)}
+            onChange={(event) => setCurrent(event.target.value)}
+            disabled={busy}
+            autoFocus
+          />
           <FieldError>{currentError}</FieldError>
         </div>
+
         <div>
-          <Label htmlFor="pwd-next" hint="至少 12 位，含大小写字母与数字" required>
+          <Label htmlFor="password-next" required>
             新密码
           </Label>
           <Input
-            id="pwd-next"
-            type={reveal ? 'text' : 'password'}
+            id="password-next"
+            type="password"
             autoComplete="new-password"
             value={next}
             invalid={Boolean(nextError)}
-            onChange={(e) => setNext(e.target.value)}
+            onChange={(event) => setNext(event.target.value)}
+            disabled={busy}
           />
           <PasswordStrength password={next} />
           <FieldError>{nextError}</FieldError>
         </div>
+
         <div>
-          <Label htmlFor="pwd-confirm" required>
+          <Label htmlFor="password-confirm" required>
             确认新密码
           </Label>
           <Input
-            id="pwd-confirm"
-            type={reveal ? 'text' : 'password'}
+            id="password-confirm"
+            type="password"
             autoComplete="new-password"
             value={confirm}
             invalid={Boolean(confirmError)}
-            onChange={(e) => setConfirm(e.target.value)}
+            onChange={(event) => setConfirm(event.target.value)}
+            disabled={busy}
           />
           <FieldError>{confirmError}</FieldError>
         </div>
-        <FieldError>{serverError}</FieldError>
+
+        {serverError ? (
+          <p className="rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-[12px] leading-5 text-danger">
+            {serverError}
+          </p>
+        ) : null}
       </form>
-    </Dialog>
+    </Modal>
   );
 }

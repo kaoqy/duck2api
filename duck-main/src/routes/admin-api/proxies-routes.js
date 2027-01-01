@@ -44,8 +44,8 @@ function validateNode(body, { partial = false } = {}) {
   }
   if (!partial || has('type')) {
     const type = body.type === undefined ? 'socks5' : String(body.type).toLowerCase();
-    if (!['socks5', 'socks4', 'http'].includes(type)) {
-      return { ok: false, error: '类型只能是 socks5 / socks4 / http' };
+    if (!['socks5', 'socks4'].includes(type)) {
+      return { ok: false, error: '仅支持 SOCKS5 / SOCKS4；HTTP 代理不受支持' };
     }
     out.type = type;
   }
@@ -95,7 +95,7 @@ function proxyChecker(services) {
 function createProxiesRoutes(ctx) {
   const express = require('express');
   const router = express.Router();
-  const { repo, services } = ctx;
+  const { repo, services, config } = ctx;
 
   function mode() {
     try {
@@ -119,10 +119,22 @@ function createProxiesRoutes(ctx) {
     }
   }
 
+  /** 便于后台区分「没有节点」和「SOCKS 分流被开关关闭」两种情况。 */
+  function socksEnabled() {
+    try {
+      if (config && typeof config.value === 'function') {
+        return config.value('socks.enabled') !== false;
+      }
+    } catch (error) {
+      /* ignore */
+    }
+    return true;
+  }
+
   router.get(
     '/proxies',
     wrap((req, res) => {
-      res.json({ items: repo.proxies.list(), mode: mode() });
+      res.json({ items: repo.proxies.list(), mode: mode(), socksEnabled: socksEnabled() });
     }),
   );
 
@@ -131,7 +143,20 @@ function createProxiesRoutes(ctx) {
     wrap((req, res) => {
       const checked = validateNode(bodyOf(req), { partial: false });
       if (!checked.ok) return badRequest(res, checked.error);
-      const item = repo.proxies.create(checked.value);
+      const value = checked.value;
+      // 完全相同的节点视为幂等创建：前端在网络/边缘 502 时会重试，不能因此产生重复节点。
+      const existing = (repo.proxies.listRaw({ enabledOnly: false }) || []).find(
+        (node) =>
+          node.host === value.host &&
+          Number(node.port) === Number(value.port) &&
+          String(node.type) === String(value.type) &&
+          String(node.username || '') === String(value.username || '') &&
+          String(node.password || '') === String(value.password || ''),
+      );
+      if (existing) {
+        return res.status(200).json({ item: repo.proxies.getPublic(existing.id), deduped: true });
+      }
+      const item = repo.proxies.create(value);
       notifyChange();
       return res.status(201).json({ item });
     }),

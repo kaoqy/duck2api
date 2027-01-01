@@ -7,13 +7,14 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { api, UNAUTHORIZED_EVENT } from '@/lib/api';
+import { api, errorMessage, UNAUTHORIZED_EVENT } from '@/lib/api';
 
 export interface AuthState {
-  status: 'loading' | 'ready';
+  status: 'loading' | 'ready' | 'error';
   authed: boolean;
   needsSetup: boolean;
   version: string;
+  error: string | null;
 }
 
 interface AuthContextValue extends AuthState {
@@ -29,9 +30,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     authed: false,
     needsSetup: false,
     version: '',
+    error: null,
   });
 
   const refresh = useCallback(async () => {
+    setState((prev) => ({ ...prev, status: 'loading', error: null }));
     try {
       const b = await api.bootstrap();
       setState({
@@ -39,10 +42,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         authed: Boolean(b.authed),
         needsSetup: Boolean(b.needsSetup),
         version: b.version ?? '',
+        error: null,
       });
-    } catch {
-      // bootstrap 失败按未登录处理，交由登录页展示错误
-      setState((prev) => ({ ...prev, status: 'ready', authed: false }));
+    } catch (err) {
+      // 502 / 网络异常时不要直接当未登录处理，否则用户会误以为需要重新登录
+      setState((prev) => ({
+        ...prev,
+        status: 'error',
+        authed: false,
+        error: errorMessage(err),
+      }));
     }
   }, []);
 
@@ -59,7 +68,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const markAuthed = useCallback((authed: boolean) => {
-    setState((prev) => ({ ...prev, authed, status: 'ready', needsSetup: authed ? false : prev.needsSetup }));
+    setState((prev) => ({
+      ...prev,
+      authed,
+      status: 'ready',
+      error: null,
+      needsSetup: authed ? false : prev.needsSetup,
+    }));
   }, []);
 
   const value = useMemo<AuthContextValue>(

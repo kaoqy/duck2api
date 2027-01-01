@@ -1,9 +1,8 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import {
   ArrowRight,
   Check,
   CheckCircle2,
-  PartyPopper,
   RefreshCw,
   Rocket,
   Sparkles,
@@ -11,15 +10,23 @@ import {
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { useAsync } from '@/lib/hooks';
-import { toAppPath } from '@/lib/onboarding';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { CurlSnippet } from '@/components/QuickStartCard';
-import { Button } from '@/components/ui/Button';
-import { EmptyState, ErrorState, Skeleton } from '@/components/ui/Feedback';
-import { Badge, Card } from '@/components/ui/Surface';
+import { setOnboardingDismissed, toAppPath } from '@/lib/onboarding';
+import { useToast } from '@/lib/toast';
+import {
+  Badge,
+  Button,
+  Card,
+  CopyButton,
+  EmptyState,
+  ErrorState,
+  PageHeader,
+  Section,
+  Skeleton,
+} from '@/components/kit';
 
 export default function OnboardingPage() {
   const navigate = useNavigate();
+  const toast = useToast();
   const onboarding = useAsync((signal) => api.onboarding(signal), []);
   const state = onboarding.data;
 
@@ -33,14 +40,14 @@ export default function OnboardingPage() {
     <div>
       <PageHeader
         title="快速开始"
-        description="从已运行的服务到跑通第一条请求：按顺序完成这些步骤即可。"
+        description="从服务启动到跑通第一条请求：按顺序完成下面的步骤。"
         actions={
           <>
             <Button
               size="sm"
               variant="secondary"
-              onClick={onboarding.reload}
               loading={onboarding.refreshing}
+              onClick={onboarding.reload}
               icon={<RefreshCw className="h-3.5 w-3.5" />}
             >
               刷新状态
@@ -66,8 +73,8 @@ export default function OnboardingPage() {
           <Skeleton className="h-4 w-32" />
           <Skeleton className="mt-3 h-3 w-80" />
           <div className="mt-6 space-y-4">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="flex items-center gap-3">
+            {Array.from({ length: 5 }).map((_, index) => (
+              <div key={index} className="flex items-center gap-3">
                 <Skeleton className="h-6 w-6 rounded-full" />
                 <Skeleton className="h-4 flex-1" />
               </div>
@@ -79,7 +86,7 @@ export default function OnboardingPage() {
           <EmptyState
             icon={Sparkles}
             title="暂无引导步骤"
-            description="服务端没有返回引导清单；你可以直接进入控制台开始使用。"
+            description="服务端没有返回引导清单，可以直接进入控制台开始使用。"
             action={
               <Button size="sm" variant="primary" onClick={() => navigate('/admin')}>
                 进入控制台
@@ -88,60 +95,65 @@ export default function OnboardingPage() {
           />
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-          <Card className="overflow-hidden">
-            <div className="border-b border-line px-5 pb-4 pt-5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-accent/25 bg-accent-100">
-                  <Rocket className="h-4 w-4 text-accent" aria-hidden />
-                </span>
-                <div>
-                  <h3 className="text-[13.5px] font-semibold text-fg">初始化清单</h3>
-                  <p className="mt-0.5 text-[12px] text-muted">
-                    已完成 {done} / {total} 步
-                  </p>
-                </div>
-                <Badge className="ml-auto" tone={state.done ? 'success' : 'info'}>
-                  {state.done ? '全部完成' : `${percent}%`}
-                </Badge>
-              </div>
-              <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-accent/70 to-accent transition-[width] duration-200"
-                  style={{ width: `${percent}%` }}
-                />
-              </div>
+        <>
+          <Section
+            title={
+              <span className="flex items-center gap-2">
+                <Rocket className="h-4 w-4 text-accent" aria-hidden />
+                初始化清单
+              </span>
+            }
+            description={`已完成 ${done} / ${total} 步`}
+            actions={
+              <Badge tone={state.done ? 'green' : 'blue'}>
+                {state.done ? '全部完成' : `${percent}%`}
+              </Badge>
+            }
+          >
+            <div className="mb-5 h-1.5 overflow-hidden rounded-full bg-surface-3">
+              <div
+                className="h-full rounded-full bg-accent transition-[width]"
+                style={{ width: `${percent}%` }}
+              />
             </div>
-
-            <ol className="px-5">
+            <ol className="space-y-2">
               {state.items.map((step, index) => (
                 <li
                   key={step.id}
-                  className="flex items-start gap-3 border-b border-line/60 py-3.5 last:border-b-0"
+                  className={cn(
+                    'flex flex-col gap-2 rounded-lg border px-3.5 py-3 sm:flex-row sm:items-center',
+                    step.done ? 'border-line bg-surface-2' : 'border-line',
+                  )}
                 >
-                  <span
-                    className={cn(
-                      'mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold',
-                      step.done
-                        ? 'border-accent bg-accent text-accent-fg'
-                        : 'border-line bg-white/[0.03] text-faint',
-                    )}
-                    aria-hidden
-                  >
-                    {step.done ? <Check className="h-3.5 w-3.5" /> : index + 1}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className={cn('text-[13px] font-medium', step.done ? 'text-muted' : 'text-fg')}>
-                      {step.label}
-                    </p>
-                    {step.desc ? <p className="mt-0.5 text-[11.5px] leading-5 text-faint">{step.desc}</p> : null}
+                  <div className="flex min-w-0 flex-1 items-start gap-3">
+                    <span
+                      className={cn(
+                        'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold',
+                        step.done
+                          ? 'border-success bg-success text-white'
+                          : 'border-line bg-surface-2 text-faint',
+                      )}
+                      aria-hidden
+                    >
+                      {step.done ? <Check className="h-3 w-3" /> : index + 1}
+                    </span>
+                    <div className="min-w-0">
+                      <p className={cn('text-[13px] font-medium', step.done ? 'text-muted' : 'text-fg')}>
+                        {step.label}
+                      </p>
+                      {step.desc ? (
+                        <p className="mt-0.5 text-[11.5px] leading-5 text-muted">{step.desc}</p>
+                      ) : null}
+                    </div>
                   </div>
                   {step.done ? (
-                    <Badge tone="success">已完成</Badge>
+                    <Badge tone="green" className="shrink-0">
+                      已完成
+                    </Badge>
                   ) : (
                     <Link
                       to={toAppPath(step.href)}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-line px-2 py-1 text-[11.5px] text-muted transition-colors hover:border-line-strong hover:text-fg"
+                      className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-accent hover:underline"
                     >
                       去完成
                       <ArrowRight className="h-3 w-3" aria-hidden />
@@ -150,66 +162,81 @@ export default function OnboardingPage() {
                 </li>
               ))}
             </ol>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3 text-[11.5px] text-faint">
-              <span>清单状态由服务端返回，完成操作后点「刷新状态」</span>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-faint">
+              <span>清单状态由服务端返回；完成操作后点「刷新状态」。</span>
               {nextStep ? (
                 <button
                   type="button"
                   onClick={() => navigate(toAppPath(nextStep.href))}
-                  className="text-muted underline-offset-2 hover:text-fg hover:underline"
+                  className="text-muted hover:text-fg"
                 >
                   下一步：{nextStep.label}
                 </button>
               ) : null}
             </div>
-          </Card>
+          </Section>
 
-          <div className="space-y-4">
-            <Card className="p-5">
-              <h3 className="flex items-center gap-2 text-[13.5px] font-semibold text-fg">
-                <Sparkles className="h-4 w-4 text-faint" aria-hidden />
-                说明
-              </h3>
-              <ul className="mt-3 space-y-2 text-[12px] leading-5 text-muted">
-                <li>· 服务只需 `docker run` 启动，其余配置都在后台完成。</li>
-                <li>· API 密钥明文只显示一次，创建后请立即保存。</li>
-                <li>· 所有参数在「配置中心」可改，保存即时生效。</li>
-                <li>· 遇到服务异常，到「系统」页做一次一键自检。</li>
-              </ul>
-            </Card>
-
-            {state.done ? (
-              <div className="flex items-start gap-2.5 rounded-xl border border-accent/25 bg-accent-100 px-3.5 py-3 text-[12px] leading-5 text-accent">
-                <PartyPopper className="mt-px h-4 w-4 shrink-0" aria-hidden />
-                <span>引导已全部完成，可以开始接入业务了。</span>
-              </div>
+          <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+            {snippet ? (
+              <Section title="跑通第一条请求" description="将 sk-... 替换为刚创建的密钥，按实际部署地址调用。">
+                <div className="relative">
+                  <pre className="mono overflow-x-auto rounded-lg border border-line bg-surface-2 p-3 pr-12 text-[11.5px] leading-5 text-muted">
+                    {snippet}
+                  </pre>
+                  <div className="absolute right-2 top-2">
+                    <CopyButton
+                      text={snippet}
+                      iconOnly
+                      onCopied={() => toast.success('已复制到剪贴板')}
+                    />
+                  </div>
+                </div>
+              </Section>
             ) : (
-              <div className="flex items-start gap-2.5 rounded-xl border border-line bg-white/[0.02] px-3.5 py-3 text-[12px] leading-5 text-muted">
-                <CheckCircle2 className="mt-px h-4 w-4 shrink-0 text-faint" aria-hidden />
-                <span>完成最后一个步骤后，总览页的「快速开始」卡片会自动消失。</span>
-              </div>
+              <div />
             )}
-          </div>
 
-          {snippet ? (
-            <div className="xl:col-span-2">
-              <Card className="p-5">
-                <h3 className="mb-3 text-[13.5px] font-semibold text-fg">跑通第一条请求</h3>
-                <CurlSnippet snippet={snippet} />
-                <p className="mt-3 text-[11.5px] leading-5 text-faint">
-                  把 <span className="mono">sk-...</span> 替换成刚创建的密钥；服务地址按实际部署填写。
-                </p>
+            <div className="space-y-4">
+              <Card className="p-4">
+                <h3 className="flex items-center gap-2 text-[13px] font-semibold text-fg">
+                  <Sparkles className="h-4 w-4 text-faint" aria-hidden />
+                  说明
+                </h3>
+                <ul className="mt-3 space-y-2 text-[12px] leading-5 text-muted">
+                  <li>· 服务只需 docker run 启动，其余配置都在后台完成。</li>
+                  <li>· API 密钥明文只显示一次，创建后请立即保存。</li>
+                  <li>· 运行参数在「配置中心」修改，保存即时生效。</li>
+                  <li>· 服务异常时到「系统」页做一次一键自检。</li>
+                </ul>
               </Card>
-            </div>
-          ) : null}
-        </div>
-      )}
 
-      <p className="mt-4 flex items-center gap-1.5 text-[11px] text-faint">
-        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
-        引导状态来自 <span className="mono">GET /admin/api/onboarding</span>
-        ；如关闭了总览的快速开始卡片，可在「配置中心」页脚重新开启。
-      </p>
+              {state.done ? (
+                <div className="flex items-start gap-2.5 rounded-xl border border-success/20 bg-success-soft px-3.5 py-3 text-[12px] leading-5 text-success">
+                  <CheckCircle2 className="mt-px h-4 w-4 shrink-0" aria-hidden />
+                  <span>引导已全部完成，可以开始接入业务了。</span>
+                </div>
+              ) : (
+                <div className="flex items-start gap-2.5 rounded-xl border border-line bg-surface px-3.5 py-3 text-[12px] leading-5 text-muted">
+                  <CheckCircle2 className="mt-px h-4 w-4 shrink-0 text-faint" aria-hidden />
+                  <span>完成全部步骤后，概览页的快速开始卡片会自动消失。</span>
+                </div>
+              )}
+
+              <Button
+                size="sm"
+                variant="secondary"
+                className="w-full"
+                onClick={() => {
+                  setOnboardingDismissed(false);
+                  toast.success('已重新显示快速开始', '回到概览页即可看到');
+                }}
+              >
+                在概览页重新显示快速开始
+              </Button>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

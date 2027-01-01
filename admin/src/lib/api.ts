@@ -56,6 +56,10 @@ export interface ImageAsset {
   key_id: string | number | null;
   proxy_id: string | number | null;
   created_at: number;
+  bytes?: number | null;
+  mime?: string | null;
+  duration_ms?: number | null;
+  object_url?: string | null;
 }
 
 export interface ProxyHealth {
@@ -366,6 +370,11 @@ interface RequestOptions {
   /** 登录/初始化接口不触发全局 401 跳转 */
   skipAuthRedirect?: boolean;
   query?: Record<string, string | number | undefined | null>;
+  /**
+   * 边缘代理临时故障（502/503/504）或网络错误时的重试次数。
+   * GET 默认重试 2 次；写操作默认不重试，避免重复创建（个别幂等接口会显式指定）。
+   */
+  retries?: number;
 }
 
 function buildQuery(query?: RequestOptions['query']): string {
@@ -379,8 +388,27 @@ function buildQuery(query?: RequestOptions['query']): string {
   return s ? `?${s}` : '';
 }
 
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, signal, skipAuthRedirect, query } = options;
+const RETRYABLE_STATUS = new Set([502, 503, 504]);
+
+function errorMessageFor(status: number, parsed: ApiErrorBody): string {
+  const fromBody = typeof parsed.error?.message === 'string' ? parsed.error.message : '';
+  if (fromBody) return fromBody;
+  if (status === 401) return '登录已失效，请重新登录';
+  if (status === 429) return '尝试过于频繁，请稍后再试';
+  if (status === 502) {
+    return '网关暂时不可用（502）。如果域名解析到多个服务器，请检查是否有一台未正常运行';
+  }
+  if (status === 503) return '服务暂时不可用（503），请稍后重试';
+  if (status === 504) return '网关超时（504），请稍后重试';
+  return `请求失败（HTTP ${status}）`;
+}
+
+async function requestOnce<T>(
+  path: string,
+  options: RequestOptions,
+  payloadText: string | undefined,
+): Promise<T> {
+  const { method = 'GET', signal, skipAuthRedirect, query } = options;
 
   let res: Response;
   try {
@@ -388,8 +416,8 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       method,
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: payloadText === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: payloadText,
       signal,
     });
   } catch (err) {
@@ -398,7 +426,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 
   const contentType = res.headers.get('content-type') ?? '';
-  const payload: unknown = contentType.includes('application/json') ? await res.json().catch(() => ({})) : {};
+  const payload: unknown = contentType.includes('application/json')
+    ? await res.json().catch(() => ({}))
+    : {};
 
   if (res.status === 401 && !skipAuthRedirect) {
     window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
@@ -406,18 +436,33 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
   if (!res.ok) {
     const parsed = (payload ?? {}) as ApiErrorBody;
-    const message =
-      parsed.error?.message ??
-      (res.status === 401
-        ? '登录已失效，请重新登录'
-        : res.status === 429
-          ? '尝试过于频繁，请稍后再试'
-          : `请求失败（HTTP ${res.status}）`);
     const code = parsed.error?.code ?? `ERR_HTTP_${res.status}`;
-    throw new ApiError(res.status, message, code, parsed);
+    throw new ApiError(res.status, errorMessageFor(res.status, parsed), code, parsed);
   }
 
   return payload as T;
+}
+
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { method = 'GET', body, signal } = options;
+  const retries = options.retries ?? (method === 'GET' || method === 'PATCH' ? 2 : 0);
+  const payloadText = body === undefined ? undefined : JSON.stringify(body);
+  let attempt = 0;
+
+  for (;;) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      return await requestOnce<T>(path, options, payloadText);
+    } catch (err) {
+      const retryable =
+        err instanceof ApiError &&
+        ((err.status === 0 && err.code === 'ERR_NETWORK') || RETRYABLE_STATUS.has(err.status));
+      if (!retryable || attempt >= retries || signal?.aborted) throw err;
+      attempt += 1;
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise((resolve) => setTimeout(resolve, 160 * attempt));
+    }
+  }
 }
 
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -475,6 +520,7 @@ export const api = {
       body: payload,
       signal,
       skipAuthRedirect: true,
+      retries: 2,
     }),
 
   login: (payload: { username: string; password: string }, signal?: AbortSignal) =>
@@ -483,9 +529,10 @@ export const api = {
       body: payload,
       signal,
       skipAuthRedirect: true,
+      retries: 2,
     }),
 
-  logout: () => request<{ ok: true }>('/logout', { method: 'POST' }),
+  logout: () => request<{ ok: true }>('/logout', { method: 'POST', retries: 2 }),
 
   me: (signal?: AbortSignal) => request<{ username: string; created_at: number }>('/me', { signal }),
 
@@ -546,7 +593,9 @@ export const api = {
     request<{ ok: true }>(`/images/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   proxies: (signal?: AbortSignal) =>
-    request<{ items: ProxyNode[]; mode: 'socks' | 'croxy' }>('/proxies', { signal }).then((r) => ({
+    request<{ items: ProxyNode[]; mode: 'socks' | 'croxy'; socksEnabled?: boolean }>('/proxies', {
+      signal,
+    }).then((r) => ({
       items: (r.items ?? []).map((p) => ({
         ...p,
         enabled: Boolean(p.enabled),
@@ -554,6 +603,7 @@ export const api = {
         stats: p.stats ?? { requests: 0, successRate: 0, avgLatencyMs: 0, todayBytes: 0 },
       })),
       mode: r.mode === 'croxy' ? ('croxy' as const) : ('socks' as const),
+      socksEnabled: r.socksEnabled !== false,
     })),
 
   createProxy: (payload: {
@@ -564,8 +614,15 @@ export const api = {
     username?: string;
     password?: string;
     weight?: number;
+    priority?: number;
     enabled?: boolean;
-  }) => request<{ item: ProxyNode }>('/proxies', { method: 'POST', body: payload }),
+  }) =>
+    request<{ item: ProxyNode }>('/proxies', {
+      method: 'POST',
+      body: payload,
+      // 边缘代理 502 时重试；后端对完全相同的节点会去重，重复提交不会产生多条记录
+      retries: 3,
+    }),
 
   updateProxy: (
     id: string,
@@ -577,6 +634,7 @@ export const api = {
       username: string;
       password: string;
       weight: number;
+      priority: number;
       enabled: boolean;
     }>,
   ) => request<{ item: ProxyNode }>(`/proxies/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch }),
@@ -585,14 +643,18 @@ export const api = {
     request<{ ok: true }>(`/proxies/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   checkProxy: (id: string) =>
-    request<{ item: ProxyNode }>(`/proxies/${encodeURIComponent(id)}/check`, { method: 'POST' }),
+    request<{ item: ProxyNode }>(`/proxies/${encodeURIComponent(id)}/check`, {
+      method: 'POST',
+      retries: 2,
+    }),
 
   checkAllProxies: () =>
-    request<{ items: ProxyNode[] }>('/proxies/check-all', { method: 'POST' }),
+    request<{ items: ProxyNode[] }>('/proxies/check-all', { method: 'POST', retries: 2 }),
 
   resetProxyPriority: () =>
     request<{ ok: true; count: number; items: ProxyNode[] }>('/proxies/reset-priority', {
       method: 'POST',
+      retries: 2,
     }),
 
   proxySubscriptions: (signal?: AbortSignal) =>
@@ -633,13 +695,13 @@ export const api = {
   syncProxySubscription: (id: number) =>
     request<{ ok: boolean; count?: number; error?: string; skipped?: number; item: ProxySubscription }>(
       `/proxy-subscriptions/${id}/sync`,
-      { method: 'POST' },
+      { method: 'POST', retries: 2 },
     ),
 
   syncAllProxySubscriptions: () =>
     request<{ results: { id: number; ok: boolean; count?: number; error?: string }[]; items: ProxySubscription[] }>(
       '/proxy-subscriptions/sync-all',
-      { method: 'POST' },
+      { method: 'POST', retries: 2 },
     ),
 
   storage: (signal?: AbortSignal) =>
@@ -662,7 +724,7 @@ export const api = {
     request<{ item: StorageConfig }>('/storage', { method: 'PATCH', body: patch }),
 
   testStorage: () =>
-    request<{ result: StorageTestResult }>('/storage/test', { method: 'POST' }),
+    request<{ result: StorageTestResult }>('/storage/test', { method: 'POST', retries: 2 }),
 
   logs: (params: { level?: string; limit?: number; since?: number }, signal?: AbortSignal) =>
     request<{ items: LogRow[] }>('/logs', { query: params, signal }).then((r) => ({
@@ -709,15 +771,15 @@ export const api = {
   models: (signal?: AbortSignal) =>
     request<{ items: ModelInfo[]; default: string }>('/models', { signal }),
 
-  selfcheck: () => request<SelfCheckResult>('/system/selfcheck', { method: 'POST' }),
+  selfcheck: () => request<SelfCheckResult>('/system/selfcheck', { method: 'POST', retries: 2 }),
 
   /** 手动触发一轮图片留存清理 */
   retentionSweep: () =>
-    request<{ ok: boolean; summary: RetentionSummary }>('/system/retention/sweep', { method: 'POST' }),
+    request<{ ok: boolean; summary: RetentionSummary }>('/system/retention/sweep', { method: 'POST', retries: 2 }),
 
   legacyKey: (signal?: AbortSignal) => request<LegacyKey>('/keys/legacy', { signal }),
 
-  revealLegacyKey: () => request<{ key: string }>('/keys/legacy/reveal', { method: 'POST' }),
+  revealLegacyKey: () => request<{ key: string }>('/keys/legacy/reveal', { method: 'POST', retries: 2 }),
 
   onboarding: (signal?: AbortSignal) => request<OnboardingState>('/onboarding', { signal }),
 };

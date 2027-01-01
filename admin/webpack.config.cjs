@@ -94,14 +94,8 @@ module.exports = (env, argv = {}) => {
             priority: 40,
             enforce: true,
           },
-          charts: {
-            test: /[\\/]node_modules[\\/](recharts|d3-[a-z-]+|victory-vendor|internmap|decimal\.js-light|fast-equals)[\\/]/,
-            name: 'charts',
-            priority: 30,
-            enforce: true,
-          },
           ui: {
-            test: /[\\/]node_modules[\\/](@radix-ui|cmdk|lucide-react|clsx)[\\/]/,
+            test: /[\\/]node_modules[\\/](lucide-react|clsx)[\\/]/,
             name: 'ui-vendor',
             priority: 25,
             enforce: true,

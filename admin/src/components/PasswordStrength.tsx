@@ -1,4 +1,3 @@
-import { Fragment } from 'react';
 import { Check, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
@@ -12,7 +11,7 @@ export interface PasswordCheck {
 export interface PasswordEvaluation {
   score: number;
   label: string;
-  tone: 'danger' | 'warn' | 'accent';
+  tone: 'danger' | 'warn' | 'success';
   checks: PasswordCheck[];
   valid: boolean;
 }
@@ -40,10 +39,10 @@ export function evaluatePassword(pw: string): PasswordEvaluation {
   let tone: PasswordEvaluation['tone'] = 'danger';
   if (valid && hasSymbol) {
     label = '强';
-    tone = 'accent';
+    tone = 'success';
   } else if (valid) {
     label = '可用';
-    tone = 'accent';
+    tone = 'success';
   } else if (pw.length >= 8) {
     label = '偏弱';
     tone = 'warn';
@@ -52,46 +51,53 @@ export function evaluatePassword(pw: string): PasswordEvaluation {
   return { score: Math.min(4, Math.round(score)), label, tone, checks, valid };
 }
 
-export function PasswordStrength({ password, showChecks = true }: { password: string; showChecks?: boolean }) {
+export function PasswordStrength({
+  password,
+  showChecks = true,
+}: {
+  password: string;
+  showChecks?: boolean;
+}) {
   const { score, label, tone, checks } = evaluatePassword(password);
   const filled = password ? Math.max(1, score) : 0;
-  const barTone = tone === 'accent' ? 'bg-accent' : tone === 'warn' ? 'bg-warn' : 'bg-danger';
-  const textTone = tone === 'accent' ? 'text-accent' : tone === 'warn' ? 'text-warn' : 'text-danger';
+  const barTone =
+    tone === 'success' ? 'bg-success' : tone === 'warn' ? 'bg-warn' : 'bg-danger';
+  const textTone =
+    tone === 'success' ? 'text-success' : tone === 'warn' ? 'text-warn' : 'text-danger';
 
   return (
-    <div className="mt-2.5" aria-live="polite">
+    <div className="mt-2" aria-live="polite">
       <div className="flex items-center gap-1.5" aria-hidden>
-        {Array.from({ length: 4 }).map((_, i) => (
+        {Array.from({ length: 4 }).map((_, index) => (
           <span
-            key={i}
+            key={index}
             className={cn(
-              'h-1 flex-1 rounded-full transition-colors duration-150',
-              i < filled ? barTone : 'bg-white/[0.08]',
+              'h-1 flex-1 rounded-full',
+              index < filled ? barTone : 'bg-surface-3',
             )}
           />
         ))}
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
         {showChecks
-          ? checks.map((c) => (
-              <Fragment key={c.id}>
-                <span
-                  className={cn(
-                    'inline-flex items-center gap-1 text-[11.5px]',
-                    c.ok ? 'text-muted' : c.optional ? 'text-faint' : 'text-faint',
-                  )}
-                >
-                  {c.ok ? (
-                    <Check className="h-3 w-3 text-accent" aria-hidden />
-                  ) : (
-                    <X className="h-3 w-3 text-faint" aria-hidden />
-                  )}
-                  {c.label}
-                </span>
-              </Fragment>
+          ? checks.map((check) => (
+              <span
+                key={check.id}
+                className={cn(
+                  'inline-flex items-center gap-1 text-[11px]',
+                  check.ok ? 'text-muted' : 'text-faint',
+                )}
+              >
+                {check.ok ? (
+                  <Check className="h-3 w-3 text-success" aria-hidden />
+                ) : (
+                  <X className="h-3 w-3 text-faint" aria-hidden />
+                )}
+                {check.label}
+              </span>
             ))
           : null}
-        <span className={cn('ml-auto text-[11.5px] font-medium', password ? textTone : 'text-faint')}>
+        <span className={cn('ml-auto text-[11px] font-medium', password ? textTone : 'text-faint')}>
           {password ? label : ''}
         </span>
       </div>

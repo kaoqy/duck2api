@@ -1,9 +1,10 @@
 import {
+  Cpu,
   Images,
   KeyRound,
   LayoutDashboard,
-  Cpu,
   Network,
+  Rocket,
   ScrollText,
   SlidersHorizontal,
   type LucideIcon,
@@ -20,8 +21,6 @@ export interface NavItem {
   label: string;
   icon: LucideIcon;
   end?: boolean;
-  /** 该页在移动端底部标签栏是否直接露出 */
-  primary?: boolean;
 }
 
 /** 后台统一前缀（站点根路径留给了公共画廊）。 */
@@ -32,33 +31,37 @@ export function adminPath(path: string): string {
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { to: adminPath('/'), label: '总览', icon: LayoutDashboard, end: true, primary: true },
-  { to: adminPath('/keys'), label: '密钥', icon: KeyRound, primary: true },
-  { to: adminPath('/gallery'), label: '画廊', icon: Images, primary: true },
-  { to: adminPath('/proxies'), label: '代理池', icon: Network, primary: true },
+  { to: adminPath('/'), label: '概览', icon: LayoutDashboard, end: true },
+  { to: adminPath('/keys'), label: 'API 密钥', icon: KeyRound },
+  { to: adminPath('/proxies'), label: '代理池', icon: Network },
+  { to: adminPath('/gallery'), label: '图片画廊', icon: Images },
   { to: adminPath('/logs'), label: '日志', icon: ScrollText },
   { to: adminPath('/settings'), label: '配置中心', icon: SlidersHorizontal },
   { to: adminPath('/system'), label: '系统', icon: Cpu },
+  { to: adminPath('/onboarding'), label: '快速开始', icon: Rocket },
 ];
 
-/** 侧栏分组：让导航有层次，而不是一串平铺的入口。 */
 export const NAV_GROUPS: NavGroup[] = [
   {
-    id: 'monitor',
-    label: '监控',
-    items: NAV_ITEMS.filter((item) => [adminPath('/'), adminPath('/logs')].includes(item.to)),
-  },
-  {
-    id: 'resource',
-    label: '资源',
+    id: 'workbench',
+    label: '工作台',
     items: NAV_ITEMS.filter((item) =>
-      [adminPath('/keys'), adminPath('/gallery'), adminPath('/proxies')].includes(item.to),
+      [adminPath('/'), adminPath('/onboarding')].includes(item.to),
     ),
   },
   {
-    id: 'config',
-    label: '配置',
-    items: NAV_ITEMS.filter((item) => [adminPath('/settings'), adminPath('/system')].includes(item.to)),
+    id: 'resources',
+    label: '资源',
+    items: NAV_ITEMS.filter((item) =>
+      [adminPath('/keys'), adminPath('/proxies'), adminPath('/gallery')].includes(item.to),
+    ),
+  },
+  {
+    id: 'ops',
+    label: '运维',
+    items: NAV_ITEMS.filter((item) =>
+      [adminPath('/logs'), adminPath('/settings'), adminPath('/system')].includes(item.to),
+    ),
   },
 ];
 
@@ -69,12 +72,12 @@ export function pageTitleFor(pathname: string): string {
 }
 
 function pageTitleForStripped(pathname: string): string {
-  if (pathname.startsWith('/keys')) return '密钥';
-  if (pathname.startsWith('/gallery')) return '画廊';
+  if (pathname.startsWith('/keys')) return 'API 密钥';
   if (pathname.startsWith('/proxies')) return '代理池';
+  if (pathname.startsWith('/gallery')) return '图片画廊';
   if (pathname.startsWith('/logs')) return '日志';
   if (pathname.startsWith('/settings')) return '配置中心';
   if (pathname.startsWith('/system')) return '系统';
   if (pathname.startsWith('/onboarding')) return '快速开始';
-  return '总览';
+  return '概览';
 }

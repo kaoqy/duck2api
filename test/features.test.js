@@ -115,6 +115,43 @@ test('订阅同步：空结果不删除已有节点，并记录错误', async ()
   assert.equal(marks.at(-1).ok, false);
 });
 
+test('上游 HTML 挑战页不会被当成 error code 或原样返回', async () => {
+  const { DuckAIClient } = require('../duck-main/src/client');
+  const client = Object.create(DuckAIClient.prototype);
+  const response = {
+    status: 400,
+    text: async () =>
+      '<!DOCTYPE html><html><head><title>Just a moment...</title></head><body><div id="challenge"></div></body></html>',
+  };
+  await assert.rejects(
+    () => client._responseError(response),
+    (error) => {
+      assert.equal(error.code, 'ERR_HTML_CHALLENGE');
+      assert.equal(error.status, 502);
+      assert.ok(!String(error.message).includes('<html'), '错误信息不应包含 HTML');
+      assert.ok(String(error.message).length < 200);
+      return true;
+    },
+  );
+});
+
+test('DataDome 挑战脚本（无 html 标签）同样被清洗', async () => {
+  const { DuckAIClient } = require('../duck-main/src/client');
+  const client = Object.create(DuckAIClient.prototype);
+  const response = {
+    status: 200,
+    text: async () => "window.__Cpn = window.__Cpn ? window.__Cpn : function () { this.permalink = this.URI('https://x/__cpi.php?s=abc'); this.modal = '#__cpsModal'; }",
+  };
+  await assert.rejects(
+    () => client._responseError(response),
+    (error) => {
+      assert.equal(error.code, 'ERR_HTML_CHALLENGE');
+      assert.ok(!String(error.message).includes('__Cpn'));
+      return true;
+    },
+  );
+});
+
 /* --------------------------- 失败换代理判定 --------------------------- */
 
 test('可重试错误判定：418/限流/5xx/网络类换代理，400/401 不换', () => {

@@ -281,6 +281,11 @@ async function start() {
   // 2) 免登录公共画廊 API（站点根路径 / 的数据来源）
   app.use('/public', createPublicGalleryRouter({ config, repo, logger }));
 
+  // 浏览器默认会请求 /favicon.ico；放在鉴权之前，避免未登录时刷 401 噪音
+  app.get('/favicon.ico', (req, res) => {
+    res.status(204).end();
+  });
+
   // 2) 后台 API（cookie 会话；/admin/api/bootstrap|setup|login 内部放行）
   const adminApi = require('./src/routes/admin-api').createAdminApiRouter({
     repo,

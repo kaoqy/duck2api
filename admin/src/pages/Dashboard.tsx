@@ -1,676 +1,358 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
-import {
-  Activity,
-  AlertTriangle,
-  ArrowUpRight,
-  Clock,
-  MessageSquare,
-  Image as ImageIcon,
-  RefreshCw,
-  ScrollText,
-} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip as ReTooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
-import { api, type RequestRow, type SeriesPoint, type Stats, type UpstreamStat } from '@/lib/api';
+  Activity,
+  ArrowRight,
+  Check,
+  Clock,
+  Image as ImageIcon,
+  MessageSquare,
+  Network,
+  RefreshCw,
+  Rocket,
+  Server,
+  X,
+  Zap,
+} from 'lucide-react';
+import { api, type RequestRow, type SeriesPoint } from '@/lib/api';
 import { cn } from '@/lib/cn';
-import { formatCompact, formatMs, formatNumber, formatPercent, formatTime, toPercent, shortId } from '@/lib/format';
+import {
+  formatCompact,
+  formatMs,
+  formatNumber,
+  formatPercent,
+  formatTime,
+  formatWindow,
+  toPercent,
+} from '@/lib/format';
 import { useAsync } from '@/lib/hooks';
+import { isOnboardingDismissed, setOnboardingDismissed, toAppPath } from '@/lib/onboarding';
 import { useToast } from '@/lib/toast';
-import { isOnboardingDismissed, setOnboardingDismissed } from '@/lib/onboarding';
-import { QuickStartCard } from '@/components/QuickStartCard';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { Badge, Card } from '@/components/ui/Surface';
-import { Button } from '@/components/ui/Button';
-import { EmptyState, ErrorState, Skeleton, SkeletonTable } from '@/components/ui/Feedback';
-import { Segmented } from '@/components/ui/Segmented';
-import { Dialog } from '@/components/ui/Overlay';
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  PageHeader,
+  Section,
+  Skeleton,
+  StatCard,
+  Tabs,
+  Td,
+  TableWrap,
+  Th,
+} from '@/components/kit';
 
 const WINDOWS = [
-  { value: '1h', label: '1 小时' },
-  { value: '24h', label: '24 小时' },
-  { value: '7d', label: '7 天' },
-  { value: '30d', label: '30 天' },
+  { id: '1h', label: '1 小时' },
+  { id: '24h', label: '24 小时' },
+  { id: '7d', label: '7 天' },
+  { id: '30d', label: '30 天' },
 ] as const;
 
-type WindowValue = (typeof WINDOWS)[number]['value'];
+type WindowKey = (typeof WINDOWS)[number]['id'];
 
-/* ------------------------------ 指标卡 ------------------------------ */
-
-function MiniBars({ values, tone = 'accent' }: { values: number[]; tone?: 'accent' | 'danger' }) {
-  const max = Math.max(1, ...values);
-  const sliced = values.slice(-16);
-  return (
-    <div className="flex h-7 items-end gap-[3px]" aria-hidden>
-      {sliced.map((v, i) => (
-        <span
-          key={i}
-          className={cn(
-            'w-[3px] rounded-sm transition-[height] duration-200',
-            tone === 'danger' ? 'bg-danger/60' : 'bg-accent/70',
-            i === sliced.length - 1 && (tone === 'danger' ? 'bg-danger' : 'bg-accent'),
-          )}
-          style={{ height: `${Math.max(8, (v / max) * 100)}%` }}
-        />
-      ))}
-    </div>
-  );
+function formatAxis(t: number, windowKey: WindowKey): string {
+  const date = new Date(t);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  if (windowKey === '7d' || windowKey === '30d') {
+    return `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  }
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function MetricCard({
-  label,
-  value,
-  hint,
-  spark,
-  sparkTone,
-  children,
-}: {
-  label: string;
-  value: string;
-  hint: ReactNode;
-  spark?: number[];
-  sparkTone?: 'accent' | 'danger';
-  children?: ReactNode;
-}) {
-  return (
-    <div className="stat-cell">
-      <div className="flex items-start justify-between gap-3">
-        <p className="label-caps">{label}</p>
-        {spark ? <MiniBars values={spark} tone={sparkTone} /> : null}
-      </div>
-      <p className="num-hero mt-2.5 text-fg">{value}</p>
-      <p className="mt-1.5 min-w-0 text-[11.5px] leading-5 text-faint">{hint}</p>
-      {children}
-    </div>
-  );
-}
-
-/* ------------------------------ 队列水位 ------------------------------ */
-
-function QueueWaterLevel({ stats }: { stats: Stats }) {
-  const max = Math.max(1, stats.queueMax || 200);
-  const depth = Math.max(0, stats.queueDepth);
-  const ratio = depth / max;
-  const pct = Math.min(100, ratio * 100);
-  const tone = ratio >= 1 ? 'danger' : ratio >= 0.8 ? 'warn' : 'accent';
-  const fill =
-    tone === 'danger'
-      ? 'bg-danger'
-      : tone === 'warn'
-        ? 'bg-gradient-to-r from-accent to-warn'
-        : 'bg-gradient-to-r from-accent/70 to-accent';
-
-  return (
-    <Card className="flex h-full flex-col p-5 xl:col-span-2">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="text-[13.5px] font-semibold text-fg">队列水位</h3>
-          <p className="mt-1 text-[12.5px] text-muted">
-            全局排队上限 {formatNumber(stats.queueMax)}，排队超时 P95 {formatMs(stats.queueP95Ms)}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge tone={tone === 'danger' ? 'danger' : tone === 'warn' ? 'warn' : 'success'} dot>
-            {tone === 'danger' ? '已达上限' : tone === 'warn' ? '接近告警' : '正常'}
-          </Badge>
-          <span className="nums text-[13px] font-medium text-fg">
-            {formatNumber(depth)}
-            <span className="text-faint"> / {formatNumber(max)}</span>
-          </span>
-        </div>
-      </div>
-
-      <div className="mt-5">
-        <div className="relative h-3 w-full overflow-hidden rounded-full bg-white/[0.06]">
-          <div
-            className={cn('h-full rounded-full transition-[width] duration-200 ease-out', fill)}
-            style={{ width: `${Math.max(depth > 0 ? 1.5 : 0, pct)}%` }}
-          />
-          <div
-            className="absolute inset-y-0 w-px bg-warn/60"
-            style={{ left: '80%' }}
-            aria-hidden
-          />
-          <div className="absolute inset-y-0 right-0 w-px bg-danger/60" aria-hidden />
-        </div>
-        <div className="relative mt-2 h-4 text-[10.5px] text-faint">
-          <span className="absolute left-0 top-0">0</span>
-          <span className="absolute left-[80%] top-0 -translate-x-1/2 whitespace-nowrap text-warn/90">80% 告警</span>
-          <span className="absolute right-0 top-0 whitespace-nowrap text-danger/90">100% 拒绝</span>
-        </div>
-      </div>
-
-      <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {(['chat', 'image'] as const).map((lane) => {
-          const l = stats.lanes[lane];
-          const laneMax = Math.max(1, l.max);
-          const used = Math.min(100, (l.active / laneMax) * 100);
-          return (
-            <div key={lane} className="rounded-xl border border-line bg-white/[0.015] px-3.5 py-3">
-              <div className="flex items-center justify-between text-[12px]">
-                <span className="flex items-center gap-1.5 text-muted">
-                  {lane === 'chat' ? (
-                    <MessageSquare className="h-3.5 w-3.5" aria-hidden />
-                  ) : (
-                    <ImageIcon className="h-3.5 w-3.5" aria-hidden />
-                  )}
-                  {lane === 'chat' ? '对话' : '图片'}
-                </span>
-                <span className="nums text-fg">
-                  {formatNumber(l.active)} 在飞
-                  <span className="text-faint"> · {formatNumber(l.waiting)} 排队</span>
-                </span>
-              </div>
-              <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
-                <div className="h-full rounded-full bg-accent/80" style={{ width: `${used}%` }} />
-              </div>
-              <p className="mt-1.5 text-[10.5px] text-faint">上限 {formatNumber(l.max)}</p>
-            </div>
-          );
-        })}
-      </div>
-    </Card>
-  );
-}
-
-/* ------------------------------ 上游成功率 ------------------------------ */
-
-function UpstreamCard({ upstreams }: { upstreams: UpstreamStat[] }) {
-  return (
-    <Card className="flex h-full flex-col p-5">
-      <div className="flex items-center justify-between">
-        <h3 className="text-[13.5px] font-semibold text-fg">各上游成功率</h3>
-        <Badge tone="neutral">{upstreams.length} 个</Badge>
-      </div>
-      {upstreams.length === 0 ? (
-        <EmptyState
-          className="flex-1"
-          icon={Activity}
-          title="暂无上游数据"
-          description="当前窗口没有可统计的上游请求。"
-        />
-      ) : (
-        <ul className="mt-4 space-y-3.5">
-          {upstreams.map((u) => {
-            const rate = toPercent(u.successRate);
-            const tone = rate >= 99 ? 'bg-accent' : rate >= 95 ? 'bg-warn' : 'bg-danger';
-            return (
-              <li key={u.id}>
-                <div className="flex items-baseline justify-between gap-2 text-[12px]">
-                  <span className="truncate text-muted">{u.name}</span>
-                  <span className="nums shrink-0 text-fg">{formatPercent(u.successRate)}</span>
-                </div>
-                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
-                  <div className={cn('h-full rounded-full', tone)} style={{ width: `${Math.min(100, rate)}%` }} />
-                </div>
-                <p className="mt-1 text-[10.5px] text-faint">{formatNumber(u.requests)} 次请求</p>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </Card>
-  );
-}
-
-/* ------------------------------ 图表 ------------------------------ */
-
-function axisMs(value: number): string {
-  if (value >= 1000) return `${(value / 1000).toFixed(value % 1000 === 0 ? 0 : 1)}k`;
-  return String(value);
-}
-
-function axisTime(t: number, window: WindowValue): string {
-  const d = new Date(t);
-  const p = (n: number) => String(n).padStart(2, '0');
-  if (window === '7d' || window === '30d') return `${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-  return `${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-
-interface ChartTooltipPayload {
-  dataKey?: string | number;
-  name?: string;
-  value?: number | string;
-  color?: string;
-}
-
-function ChartTooltip({
-  active,
-  payload,
-  label,
-  window,
-  suffix,
-}: {
-  active?: boolean;
-  payload?: ChartTooltipPayload[];
-  label?: number | string;
-  window: WindowValue;
-  suffix?: string;
-}) {
-  if (!active || !payload?.length) return null;
-  return (
-    <div className="rounded-xl border border-line bg-[#0B0F14]/95 px-3 py-2 shadow-pop backdrop-blur">
-      <p className="nums text-[11px] text-faint">{axisTime(Number(label), window)}</p>
-      <ul className="mt-1 space-y-0.5">
-        {payload.map((p) => (
-          <li key={String(p.dataKey)} className="flex items-center gap-2 text-[11.5px]">
-            <span className="h-1.5 w-1.5 rounded-full" style={{ background: p.color }} aria-hidden />
-            <span className="text-muted">{p.name}</span>
-            <span className="nums ml-auto font-medium text-fg">
-              {formatNumber(Number(p.value))}
-              {suffix}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function ChartsRow({
+function TrafficBars({
   series,
-  window,
-  totalRequests,
+  windowKey,
 }: {
   series: SeriesPoint[];
-  window: WindowValue;
-  totalRequests: number;
+  windowKey: WindowKey;
 }) {
-  const hasData = series.length > 0;
-  const peak = useMemo(() => series.reduce((m, s) => Math.max(m, Number(s.requests) || 0), 0), [series]);
-  const seriesTotal = useMemo(
-    () => series.reduce((sum, s) => sum + (Number(s.requests) || 0), 0),
-    [series],
-  );
-  const inconsistent = series.length > 0 && seriesTotal === 0 && totalRequests > 0;
+  const width = 720;
+  const height = 170;
+  const left = 40;
+  const right = 12;
+  const top = 12;
+  const bottom = 26;
+  const plotW = width - left - right;
+  const plotH = height - top - bottom;
+  const points = series.slice(-48);
+  const maxValue = Math.max(1, ...points.map((point) => point.requests));
+  const barSlot = plotW / Math.max(1, points.length);
+  const barWidth = Math.max(2, Math.min(18, barSlot * 0.68));
 
-  return (
-    <>
-      {inconsistent ? (
-        <p className="mb-3 flex items-start gap-1.5 rounded-xl border border-warn/20 bg-warn-soft px-3.5 py-2.5 text-[11.5px] leading-5 text-warn">
-          <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
-          汇总显示 {formatNumber(totalRequests)} 次请求，但后端返回的 series 分桶全为 0（窗口与桶起点不一致或后端聚合异常），图表暂无可绘制数据。
-        </p>
-      ) : null}
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      <Card className="p-5">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h3 className="text-[13.5px] font-semibold text-fg">请求量</h3>
-            <p className="mt-1 text-[12px] text-muted">按时间桶聚合的请求与错误数</p>
-          </div>
-          <div className="flex items-center gap-3 text-[11px] text-muted">
-            <span className="flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />
-              请求
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-danger" aria-hidden />
-              错误
-            </span>
-            <span className="nums text-faint">峰值 {formatCompact(peak)}</span>
-          </div>
-        </div>
-        {hasData ? (
-          <div className="mt-4 h-[220px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={series} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-                <defs>
-                  <linearGradient id="fillRequests" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#22D3A5" stopOpacity={0.22} />
-                    <stop offset="100%" stopColor="#22D3A5" stopOpacity={0.01} />
-                  </linearGradient>
-                  <linearGradient id="fillErrors" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#F87171" stopOpacity={0.22} />
-                    <stop offset="100%" stopColor="#F87171" stopOpacity={0.01} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid stroke="rgba(255,255,255,0.045)" vertical={false} strokeDasharray="3 6" />
-                <XAxis
-                  dataKey="t"
-                  tickFormatter={(v: number) => axisTime(v, window)}
-                  stroke="rgba(255,255,255,0.12)"
-                  tick={{ fill: '#6E7B89', fontSize: 10.5 }}
-                  tickLine={false}
-                  minTickGap={28}
-                />
-                <YAxis
-                  stroke="rgba(255,255,255,0.12)"
-                  tick={{ fill: '#6E7B89', fontSize: 10.5 }}
-                  tickLine={false}
-                  axisLine={false}
-                  width={46}
-                  tickFormatter={(v: number) => formatCompact(v)}
-                />
-                <ReTooltip
-                  cursor={{ stroke: 'rgba(255,255,255,0.16)', strokeDasharray: '3 3' }}
-                  content={<ChartTooltip window={window} />}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="requests"
-                  name="请求"
-                  stroke="#22D3A5"
-                  strokeWidth={1.6}
-                  fill="url(#fillRequests)"
-                  activeDot={{ r: 3, strokeWidth: 0, fill: '#22D3A5' }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="errors"
-                  name="错误"
-                  stroke="#F87171"
-                  strokeWidth={1.4}
-                  fill="url(#fillErrors)"
-                  activeDot={{ r: 3, strokeWidth: 0, fill: '#F87171' }}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        ) : (
-          <EmptyState className="py-10" icon={Activity} title="暂无可绘制的数据" description="该时间窗口内还没有请求记录。" />
-        )}
-      </Card>
-
-      <Card className="p-5">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h3 className="text-[13.5px] font-semibold text-fg">延迟 P95</h3>
-            <p className="mt-1 text-[12px] text-muted">端到端总耗时（含排队与上游）</p>
-          </div>
-          <span className="flex items-center gap-1.5 text-[11px] text-muted">
-            <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />
-            P95 (ms)
-          </span>
-        </div>
-        {hasData ? (
-          <div className="mt-4 h-[220px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={series} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-                <defs>
-                  <linearGradient id="fillLatency" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#22D3A5" stopOpacity={0.18} />
-                    <stop offset="100%" stopColor="#22D3A5" stopOpacity={0.01} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid stroke="rgba(255,255,255,0.045)" vertical={false} strokeDasharray="3 6" />
-                <XAxis
-                  dataKey="t"
-                  tickFormatter={(v: number) => axisTime(v, window)}
-                  stroke="rgba(255,255,255,0.12)"
-                  tick={{ fill: '#6E7B89', fontSize: 10.5 }}
-                  tickLine={false}
-                  minTickGap={28}
-                />
-                <YAxis
-                  stroke="rgba(255,255,255,0.12)"
-                  tick={{ fill: '#6E7B89', fontSize: 10.5 }}
-                  tickLine={false}
-                  axisLine={false}
-                  width={44}
-                  tickFormatter={(v: number) => axisMs(v)}
-                />
-                <ReTooltip
-                  cursor={{ stroke: 'rgba(255,255,255,0.16)', strokeDasharray: '3 3' }}
-                  content={<ChartTooltip window={window} suffix=" ms" />}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="latencyP95"
-                  name="P95"
-                  stroke="#22D3A5"
-                  strokeWidth={1.6}
-                  fill="url(#fillLatency)"
-                  connectNulls
-                  activeDot={{ r: 3, strokeWidth: 0, fill: '#22D3A5' }}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        ) : (
-          <EmptyState className="py-10" icon={Clock} title="暂无延迟数据" description="该时间窗口内还没有请求记录。" />
-        )}
-      </Card>
-    </div>
-    </>
-  );
-}
-
-/* ------------------------------ 最近请求（虚拟滚动） ------------------------------ */
-
-const ROW_HEIGHT = 44;
-
-function statusTone(status: number): { tone: 'success' | 'warn' | 'danger'; label: string } {
-  if (status >= 500) return { tone: 'danger', label: String(status) };
-  if (status >= 400) return { tone: 'warn', label: String(status) };
-  return { tone: 'success', label: String(status) };
-}
-
-function RequestsTable({ items, loading, onSelect }: { items: RequestRow[]; loading: boolean; onSelect: (row: RequestRow) => void }) {
-  const [scrollTop, setScrollTop] = useState(0);
-  const viewportRef = useRef<HTMLDivElement>(null);
-  const viewportHeight = 352;
-  const overscan = 6;
-
-  if (loading && items.length === 0) {
-    return <SkeletonTable rows={7} cols={6} />;
-  }
-  if (items.length === 0) {
+  if (points.length === 0 || points.every((point) => point.requests === 0)) {
     return (
-      <EmptyState
-        icon={ScrollText}
-        title="暂无请求"
-        description="该时间窗口还没有请求记录，发起一次调用后即可看到。"
-      />
+      <div className="flex h-[220px] items-center justify-center text-[12.5px] text-faint">
+        当前统计窗口内还没有请求
+      </div>
     );
   }
 
-  const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - overscan);
-  const end = Math.min(items.length, Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + overscan);
-  const visible = items.slice(start, end);
-
-  const gridCols =
-    'grid grid-cols-[76px_64px_72px_minmax(0,1fr)_68px_68px_120px] items-center gap-2 px-4';
+  const tickCount = Math.min(5, points.length);
+  const tickIndexes = new Set<number>();
+  for (let i = 0; i < tickCount; i += 1) {
+    tickIndexes.add(Math.round((i * (points.length - 1)) / Math.max(1, tickCount - 1)));
+  }
 
   return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      className="h-auto w-full"
+      role="img"
+      aria-label="请求量趋势"
+    >
+      {[0, 0.5, 1].map((ratio) => {
+        const y = top + plotH * (1 - ratio);
+        return (
+          <g key={ratio}>
+            <line x1={left} x2={width - right} y1={y} y2={y} stroke="#e5e7eb" strokeWidth="1" />
+            <text x={left - 8} y={y + 3} textAnchor="end" fontSize="10" fill="#94a3b8">
+              {Math.round(maxValue * ratio)}
+            </text>
+          </g>
+        );
+      })}
+
+      {points.map((point, index) => {
+        const total = Math.max(0, point.requests);
+        const errors = Math.min(total, Math.max(0, point.errors));
+        const success = total - errors;
+        const x = left + index * barSlot + (barSlot - barWidth) / 2;
+        const totalHeight = (total / maxValue) * plotH;
+        const successHeight = (success / maxValue) * plotH;
+        const baseY = top + plotH;
+        return (
+          <g key={`${point.t}-${index}`}>
+            <title>
+              {formatAxis(point.t, windowKey)} · 请求 {formatNumber(total)} · 失败 {formatNumber(errors)}
+            </title>
+            {success > 0 ? (
+              <rect
+                x={x}
+                y={baseY - successHeight}
+                width={barWidth}
+                height={Math.max(1, successHeight)}
+                rx={2}
+                fill="#2563eb"
+                opacity="0.82"
+              />
+            ) : null}
+            {errors > 0 ? (
+              <rect
+                x={x}
+                y={baseY - totalHeight}
+                width={barWidth}
+                height={Math.max(1, (errors / maxValue) * plotH)}
+                rx={2}
+                fill="#dc2626"
+                opacity="0.85"
+              />
+            ) : null}
+          </g>
+        );
+      })}
+
+      {points.map((point, index) => {
+        if (!tickIndexes.has(index)) return null;
+        const x = left + index * barSlot + barSlot / 2;
+        return (
+          <text
+            key={`tick-${point.t}-${index}`}
+            x={x}
+            y={height - 8}
+            textAnchor="middle"
+            fontSize="10"
+            fill="#94a3b8"
+          >
+            {formatAxis(point.t, windowKey)}
+          </text>
+        );
+      })}
+    </svg>
+  );
+}
+
+function statusTone(status: number): 'green' | 'amber' | 'red' | 'gray' {
+  if (status >= 200 && status < 300) return 'green';
+  if (status === 429) return 'amber';
+  if (status >= 400) return 'red';
+  return 'gray';
+}
+
+function RequestRowItem({ row }: { row: RequestRow }) {
+  return (
+    <tr className="border-b border-line/70 last:border-b-0">
+      <Td className="whitespace-nowrap text-muted">{formatTime(row.ts)}</Td>
+      <Td>
+        <Badge tone={row.kind === 'image' ? 'blue' : 'gray'}>
+          {row.kind === 'image' ? '图片' : row.kind === 'chat' ? '对话' : '其它'}
+        </Badge>
+      </Td>
+      <Td className="hidden sm:table-cell">
+        <span className="mono text-[11.5px] text-muted">{row.path}</span>
+      </Td>
+      <Td>
+        <Badge tone={statusTone(row.status)}>{row.status}</Badge>
+      </Td>
+      <Td className="nums whitespace-nowrap">{formatMs(row.total_ms)}</Td>
+      <Td className="hidden truncate text-muted md:table-cell">
+        {row.key_name || (row.key_id ? `#${row.key_id}` : '—')}
+      </Td>
+    </tr>
+  );
+}
+
+function QueueBar({
+  label,
+  active,
+  waiting,
+  max,
+}: {
+  label: string;
+  active: number;
+  waiting: number;
+  max: number;
+}) {
+  const ratio = max > 0 ? Math.min(1, active / max) : 0;
+  return (
     <div>
-      {/* 桌面端：虚拟滚动表格 */}
-      <div className="hidden md:block">
+      <div className="flex items-center justify-between text-[12px]">
+        <span className="flex items-center gap-1.5 text-muted">
+          {label === '对话' ? (
+            <MessageSquare className="h-3.5 w-3.5" aria-hidden />
+          ) : (
+            <ImageIcon className="h-3.5 w-3.5" aria-hidden />
+          )}
+          {label}
+        </span>
+        <span className="nums text-fg">
+          {formatNumber(active)}
+          <span className="text-faint"> / {formatNumber(max)}</span>
+          {waiting > 0 ? <span className="ml-1.5 text-warn">排队 {formatNumber(waiting)}</span> : null}
+        </span>
+      </div>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-3">
         <div
           className={cn(
-            gridCols,
-            'border-b border-line py-2.5 text-[11px] font-medium uppercase tracking-[0.04em] text-faint',
+            'h-full rounded-full transition-[width]',
+            ratio >= 1 ? 'bg-danger' : ratio >= 0.8 ? 'bg-warn' : 'bg-accent',
           )}
-        >
-          <span>时间</span>
-          <span>类型</span>
-          <span>状态</span>
-          <span>路径</span>
-          <span className="text-right">排队</span>
-          <span className="text-right">上游</span>
-          <span className="text-right">密钥</span>
-        </div>
-        <div
-          ref={viewportRef}
-          onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
-          className="h-[352px] overflow-y-auto overscroll-contain"
-          aria-label="最近请求"
-        >
-          <div className="relative" style={{ height: items.length * ROW_HEIGHT }}>
-            {visible.map((row, i) => {
-              const index = start + i;
-              const s = statusTone(row.status);
-              return (
-                <button
-                  key={row.id}
-                  type="button"
-                  onClick={() => onSelect(row)}
-                  style={{ position: 'absolute', top: index * ROW_HEIGHT, left: 0, right: 0, height: ROW_HEIGHT }}
-                  className={cn(
-                    gridCols,
-                    'border-b border-line/60 text-left transition-colors duration-100 hover:bg-white/[0.025] focus-visible:bg-white/[0.03]',
-                  )}
-                >
-                  <span className="nums text-[11.5px] text-faint">{formatTime(row.ts)}</span>
-                  <span>
-                    <Badge tone={row.kind === 'image' ? 'info' : 'neutral'}>
-                      {row.kind === 'image' ? '图片' : row.kind === 'chat' ? '对话' : '其他'}
-                    </Badge>
-                  </span>
-                  <span>
-                    <span
-                      className={cn(
-                        'nums inline-flex items-center gap-1 text-[11.5px] font-medium',
-                        s.tone === 'success' ? 'text-accent' : s.tone === 'warn' ? 'text-warn' : 'text-danger',
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          'h-1.5 w-1.5 rounded-full',
-                          s.tone === 'success' ? 'bg-accent' : s.tone === 'warn' ? 'bg-warn' : 'bg-danger',
-                        )}
-                        aria-hidden
-                      />
-                      {s.label}
-                    </span>
-                  </span>
-                  <span className="mono truncate text-[11.5px] text-muted">{row.path}</span>
-                  <span className="nums text-right text-[11.5px] text-faint">{formatMs(row.queue_ms)}</span>
-                  <span className="nums text-right text-[11.5px] text-faint">{formatMs(row.upstream_ms)}</span>
-                  <span className="truncate text-right text-[11.5px] text-muted">
-                    {row.key_name ?? shortId(row.key_id)}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* 移动端：卡片列表 */}
-      <div className="divide-y divide-line/60 md:hidden">
-        {items.slice(0, 60).map((row) => {
-          const s = statusTone(row.status);
-          return (
-            <button
-              key={row.id}
-              type="button"
-              onClick={() => onSelect(row)}
-              className="w-full px-4 py-3 text-left transition-colors hover:bg-white/[0.025]"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Badge tone={row.kind === 'image' ? 'info' : 'neutral'}>
-                    {row.kind === 'image' ? '图片' : row.kind === 'chat' ? '对话' : '其他'}
-                  </Badge>
-                  <span className="mono truncate text-[11px] text-faint">{row.path}</span>
-                </div>
-                <span
-                  className={cn(
-                    'nums text-[11.5px] font-medium',
-                    s.tone === 'success' ? 'text-accent' : s.tone === 'warn' ? 'text-warn' : 'text-danger',
-                  )}
-                >
-                  {row.status}
-                </span>
-              </div>
-              <div className="mt-1.5 flex items-center justify-between text-[11px] text-faint">
-                <span className="nums">{formatTime(row.ts)}</span>
-                <span className="nums">
-                  排队 {formatMs(row.queue_ms)} · 上游 {formatMs(row.upstream_ms)}
-                </span>
-              </div>
-            </button>
-          );
-        })}
+          style={{ width: `${Math.max(ratio > 0 ? 2 : 0, ratio * 100)}%` }}
+        />
       </div>
     </div>
   );
 }
 
-/* ------------------------------ 页面 ------------------------------ */
-
-const AUTO_REFRESH_OPTIONS = [
-  { value: '10000', label: '10 秒' },
-  { value: '30000', label: '30 秒' },
-  { value: '0', label: '关闭' },
-] as const;
+function DashboardSkeleton() {
+  return (
+    <div>
+      <Skeleton className="h-7 w-32" />
+      <Skeleton className="mt-2 h-4 w-72" />
+      <div className="mt-6 grid grid-cols-2 gap-4 xl:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, index) => (
+          <div key={index} className="card p-4">
+            <Skeleton className="h-3 w-16" />
+            <Skeleton className="mt-3 h-7 w-24" />
+            <Skeleton className="mt-2 h-3 w-20" />
+          </div>
+        ))}
+      </div>
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
+        <div className="card p-5 xl:col-span-2">
+          <Skeleton className="h-4 w-24" />
+          <Skeleton className="mt-4 h-44 w-full" />
+        </div>
+        <div className="card p-5">
+          <Skeleton className="h-4 w-24" />
+          <div className="mt-4 space-y-4">
+            {Array.from({ length: 3 }).map((_, index) => (
+              <Skeleton key={index} className="h-8 w-full" />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function DashboardPage() {
   const toast = useToast();
-  const [window, setWindow] = useState<WindowValue>('24h');
-  const [selected, setSelected] = useState<RequestRow | null>(null);
-  const [refreshMs, setRefreshMs] = useState(30_000);
-  const [lastUpdated, setLastUpdated] = useState<number | null>(null);
+  const [windowKey, setWindowKey] = useState<WindowKey>('24h');
   const [onboardingHidden, setOnboardingHidden] = useState(() => isOnboardingDismissed());
+  const [lastUpdated, setLastUpdated] = useState<number | null>(null);
 
-  const stats = useAsync(
-    (signal) =>
-      api.stats(window, signal).then((result) => {
-        setLastUpdated(Date.now());
-        return result;
-      }),
-    [window],
-    { refreshMs },
-  );
-  const requests = useAsync((signal) => api.requests({ limit: 200 }, signal), [], {
-    refreshMs: refreshMs || 0,
+  const stats = useAsync((signal) => api.stats(windowKey, signal), [windowKey], {
+    refreshMs: 30_000,
   });
+  const requests = useAsync((signal) => api.requests({ limit: 8 }, signal), [], {
+    refreshMs: 30_000,
+  });
+  const system = useAsync((signal) => api.system(signal), [], { refreshMs: 60_000 });
   const onboarding = useAsync((signal) => api.onboarding(signal), [], { refreshMs: 60_000 });
 
-  const s = stats.data;
+  useEffect(() => {
+    if (stats.data) setLastUpdated(Date.now());
+  }, [stats.data]);
 
-  const metrics = useMemo(() => {
-    if (!s) return null;
-    const series = s.series;
-    return {
-      requests: series.map((p) => p.requests),
-      errors: series.map((p) => p.errors),
-      latency: series.map((p) => p.latencyP95),
-      failures: Math.max(0, s.requests - Math.round((s.requests * toPercent(s.successRate)) / 100)),
-    };
-  }, [s]);
+  const refreshing = stats.refreshing || requests.refreshing || system.refreshing;
+  const data = stats.data;
+  const state = onboarding.data;
+
+  const failures = useMemo(() => {
+    if (!data) return 0;
+    const successRate = toPercent(data.successRate) / 100;
+    return Math.max(0, data.requests - Math.round(data.requests * successRate));
+  }, [data]);
+
+  const dismissOnboarding = () => {
+    setOnboardingDismissed(true);
+    setOnboardingHidden(true);
+  };
+
+  const refresh = () => {
+    stats.reload();
+    requests.reload();
+    system.reload();
+    onboarding.reload();
+    toast.info('正在刷新数据');
+  };
+
+  if (stats.status === 'error' && !data) {
+    return (
+      <div>
+        <PageHeader title="概览" description="服务运行状态与最近请求。" />
+        <Card>
+          <ErrorState title="统计数据加载失败" error={stats.error} onRetry={stats.reload} />
+        </Card>
+      </div>
+    );
+  }
+
+  if (stats.status === 'loading' && !data) {
+    return <DashboardSkeleton />;
+  }
 
   return (
     <div>
       <PageHeader
-        title="总览"
-        description="请求、队列与上游的实时状况"
+        title="概览"
+        description="服务运行状态、请求趋势与最近请求。"
         actions={
           <>
-            <div className="flex items-center gap-1.5">
-              <span className="hidden text-[11px] text-faint sm:inline">自动刷新</span>
-              <Segmented
-                ariaLabel="自动刷新频率"
-                size="sm"
-                value={String(refreshMs)}
-                onChange={(v) => setRefreshMs(Number(v))}
-                options={AUTO_REFRESH_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
-              />
-            </div>
-            <Segmented
-              ariaLabel="统计窗口"
-              size="sm"
-              value={window}
-              onChange={(v) => setWindow(v)}
-              options={WINDOWS.map((w) => ({ value: w.value, label: w.label }))}
-            />
+            {lastUpdated ? (
+              <span className="hidden text-[11.5px] text-faint sm:inline">
+                更新于 {formatTime(lastUpdated)}
+              </span>
+            ) : null}
             <Button
               size="sm"
               variant="secondary"
-              aria-label="刷新数据"
-              onClick={() => {
-                stats.reload();
-                requests.reload();
-              }}
-              icon={<RefreshCw className={cn('h-3.5 w-3.5', stats.refreshing && 'animate-spin')} />}
+              loading={refreshing}
+              onClick={refresh}
+              icon={<RefreshCw className="h-3.5 w-3.5" />}
             >
               刷新
             </Button>
@@ -678,193 +360,268 @@ export default function DashboardPage() {
         }
       />
 
-      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-faint">
-        <span className="flex items-center gap-1.5">
-          <span className={cn('h-1.5 w-1.5 rounded-full', refreshMs > 0 ? 'bg-accent' : 'bg-faint')} aria-hidden />
-          上次更新 {lastUpdated ? formatTime(lastUpdated) : '—'}
-        </span>
-        <span>{refreshMs > 0 ? `每 ${Math.round(refreshMs / 1000)} 秒自动刷新` : '自动刷新已关闭'}</span>
-        {stats.refreshing ? <span className="text-accent">更新中…</span> : null}
-      </div>
+      {state && !state.done && !onboardingHidden ? (
+        <Section
+          className="mb-4"
+          title={
+            <span className="flex items-center gap-2">
+              <Rocket className="h-4 w-4 text-accent" aria-hidden />
+              快速开始
+              <Badge tone="blue">
+                {state.items.filter((item) => item.done).length}/{state.items.length}
+              </Badge>
+            </span>
+          }
+          description="完成下面几步即可开始调用 API。"
+          actions={
+            <button
+              type="button"
+              onClick={dismissOnboarding}
+              aria-label="关闭快速开始"
+              className="rounded-md p-1 text-faint transition-colors hover:bg-surface-3 hover:text-fg"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          }
+        >
+          <ul className="space-y-2">
+            {state.items.map((step, index) => (
+              <li
+                key={step.id}
+                className="flex items-center gap-3 rounded-lg border border-line px-3 py-2.5"
+              >
+                <span
+                  className={cn(
+                    'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold',
+                    step.done
+                      ? 'border-success bg-success text-white'
+                      : 'border-line bg-surface-2 text-faint',
+                  )}
+                >
+                  {step.done ? <Check className="h-3 w-3" /> : index + 1}
+                </span>
+                <span
+                  className={cn(
+                    'min-w-0 flex-1 truncate text-[12.5px]',
+                    step.done ? 'text-muted line-through' : 'text-fg',
+                  )}
+                >
+                  {step.label}
+                </span>
+                {step.done ? (
+                  <Badge tone="green">已完成</Badge>
+                ) : (
+                  <Link
+                    to={toAppPath(step.href)}
+                    className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-accent hover:underline"
+                  >
+                    去完成
+                    <ArrowRight className="h-3 w-3" aria-hidden />
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-3 flex justify-end">
+            <Link
+              to="/admin/onboarding"
+              className="inline-flex items-center gap-1 text-[12px] text-muted hover:text-fg"
+            >
+              查看完整引导
+              <ArrowRight className="h-3 w-3" aria-hidden />
+            </Link>
+          </div>
+        </Section>
+      ) : null}
 
-      {stats.status === 'error' ? (
-        <Card>
-          <ErrorState
-            title="统计数据加载失败"
-            error={stats.error}
-            onRetry={stats.reload}
-          />
-        </Card>
-      ) : stats.status === 'loading' || !s || !metrics ? (
+      {data ? (
         <>
-          <div className="mb-7 grid grid-cols-2 divide-y divide-line border-y border-line xl:grid-cols-4 xl:divide-y-0 xl:divide-x">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="stat-cell">
-                <Skeleton className="h-3 w-16" />
-                <Skeleton className="mt-4 h-7 w-24" />
-                <Skeleton className="mt-3 h-3 w-20" />
-              </div>
-            ))}
-          </div>
-          <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
-            <Card className="p-5 xl:col-span-2">
-              <Skeleton className="h-4 w-24" />
-              <Skeleton className="mt-5 h-3 w-full" />
-              <Skeleton className="mt-4 h-3 w-2/3" />
-            </Card>
-            <Card className="p-5">
-              <Skeleton className="h-4 w-24" />
-              <Skeleton className="mt-5 h-3 w-full" />
-            </Card>
-          </div>
-          <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-            {[0, 1].map((i) => (
-              <Card key={i} className="p-5">
-                <Skeleton className="h-4 w-24" />
-                <Skeleton className="mt-6 h-[200px] w-full" />
-              </Card>
-            ))}
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="mb-7 grid grid-cols-2 divide-y divide-line border-y border-line xl:grid-cols-4 xl:divide-y-0 xl:divide-x">
-            <MetricCard
-              label="请求总数"
-              value={formatNumber(s.requests)}
-              hint={
+          <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+            <StatCard
+              icon={Activity}
+              label={`请求总数 · ${formatWindow(windowKey)}`}
+              value={formatNumber(data.requests)}
+              hint={`对话 ${formatNumber(data.chatCount)} · 图片 ${formatNumber(data.imageCount)}`}
+            />
+            <StatCard
+              icon={Zap}
+              label="成功率"
+              value={formatPercent(data.successRate)}
+              hint={`失败 ${formatNumber(failures)} 次`}
+            />
+            <StatCard
+              icon={Clock}
+              label="延迟 P95"
+              value={formatMs(data.p95Ms)}
+              hint={`P50 ${formatMs(data.p50Ms)} · 队列 P95 ${formatMs(data.queueP95Ms)}`}
+            />
+            <StatCard
+              icon={Server}
+              label="当前排队"
+              value={
                 <>
-                  对话 {formatCompact(s.chatCount)} · 图片 {formatCompact(s.imageCount)}
+                  {formatNumber(data.queueDepth)}
+                  <span className="text-[14px] font-normal text-faint">
+                    {' '}
+                    / {formatNumber(data.queueMax)}
+                  </span>
                 </>
               }
-              spark={metrics.requests}
+              hint={`在飞 ${formatNumber(data.inflight)} 个请求`}
             />
-            <MetricCard
-              label="成功率"
-              value={formatPercent(s.successRate)}
-              hint={<>失败 {formatNumber(metrics.failures)} 次</>}
-              spark={metrics.errors}
-              sparkTone="danger"
-            />
-            <MetricCard
-              label="P95 延迟"
-              value={formatMs(s.p95Ms)}
-              hint={<>P50 {formatMs(s.p50Ms)}</>}
-              spark={metrics.latency}
-            />
-            <MetricCard
-              label="在飞请求"
-              value={formatNumber(s.inflight)}
-              hint={
-                <>
-                  排队 {formatNumber(s.queueDepth)} / {formatNumber(s.queueMax)}
-                </>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
+            <Section
+              className="xl:col-span-2"
+              title="请求趋势"
+              description={`最近 ${formatWindow(windowKey)} 的请求量与失败量`}
+              actions={
+                <Tabs
+                  items={WINDOWS.map((item) => ({ id: item.id, label: item.label }))}
+                  value={windowKey}
+                  onChange={(value) => setWindowKey(value as WindowKey)}
+                />
               }
             >
-              <div className="mt-2.5 flex gap-1.5">
-                <span className="inline-flex flex-1 items-center justify-center gap-1 rounded-md border border-line bg-white/[0.02] px-1.5 py-1 text-[10.5px] text-muted">
-                  <MessageSquare className="h-3 w-3" aria-hidden />
-                  对话 {formatNumber(s.lanes.chat.active)}
+              <div className="mb-3 flex flex-wrap items-center gap-4 text-[11.5px] text-muted">
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-sm bg-accent" aria-hidden />
+                  成功请求
                 </span>
-                <span className="inline-flex flex-1 items-center justify-center gap-1 rounded-md border border-line bg-white/[0.02] px-1.5 py-1 text-[10.5px] text-muted">
-                  <ImageIcon className="h-3 w-3" aria-hidden />
-                  图片 {formatNumber(s.lanes.image.active)}
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-sm bg-danger" aria-hidden />
+                  失败请求
                 </span>
               </div>
-            </MetricCard>
+              <TrafficBars series={data.series} windowKey={windowKey} />
+            </Section>
+
+            <Section title="运行状态" description="队列与上游出口的实时水位">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="flex items-center gap-1.5 text-[12px] text-muted">
+                    <Network className="h-3.5 w-3.5" aria-hidden />
+                    上游模式
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {system.data?.upstream?.proxies ? (
+                      <span className="nums text-[11.5px] text-faint">
+                        {formatNumber(system.data.upstream.proxies.alive)} /{' '}
+                        {formatNumber(system.data.upstream.proxies.total)} 可用
+                      </span>
+                    ) : null}
+                    <Badge tone={system.data?.upstream?.mode === 'socks' ? 'green' : 'amber'}>
+                      {system.data?.upstream?.mode ?? '—'}
+                    </Badge>
+                  </div>
+                </div>
+
+                <QueueBar
+                  label="对话"
+                  active={data.lanes.chat.active}
+                  waiting={data.lanes.chat.waiting}
+                  max={data.lanes.chat.max}
+                />
+                <QueueBar
+                  label="图片"
+                  active={data.lanes.image.active}
+                  waiting={data.lanes.image.waiting}
+                  max={data.lanes.image.max}
+                />
+
+                <div className="border-t border-line pt-3">
+                  <QueueBar
+                    label="队列"
+                    active={data.queueDepth}
+                    waiting={0}
+                    max={Math.max(1, data.queueMax)}
+                  />
+                </div>
+
+                <div className="border-t border-line pt-3 text-[11.5px] text-muted">
+                  估算消耗 token <span className="nums text-fg">{formatCompact(data.tokensEst.value)}</span>
+                  {data.tokensEst.estimated ? '（估算）' : ''}
+                </div>
+              </div>
+            </Section>
           </div>
 
-      {onboarding.data && !onboarding.data.done && !onboardingHidden ? (
-        <QuickStartCard
-          state={onboarding.data}
-          onDismiss={() => {
-            setOnboardingDismissed(true);
-            setOnboardingHidden(true);
-            toast.info('已隐藏快速开始', '可在「配置中心」页脚重新显示');
-          }}
-        />
-      ) : null}
-
-          <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
-            <QueueWaterLevel stats={s} />
-            <UpstreamCard upstreams={s.upstreams} />
-          </div>
-
-          <div className="mt-4">
-            <ChartsRow series={s.series} window={window} totalRequests={s.requests} />
-          </div>
-        </>
-      )}
-
-      <Card className="mt-4 overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-5 pb-3 pt-5">
-          <div>
-            <h3 className="text-[13.5px] font-semibold text-fg">最近请求</h3>
-            <p className="mt-1 flex items-center gap-1.5 text-[12px] text-muted">
-              虚拟滚动仅渲染可视行 · 最近 200 条
-              {requests.refreshing ? (
-                <span className="flex items-center gap-1 text-[11px] text-faint">
-                  <RefreshCw className="h-3 w-3 animate-spin" aria-hidden />
-                  更新中
-                </span>
-              ) : null}
-            </p>
-          </div>
-          <Link
-            to="/admin/logs"
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[12px] text-muted transition-colors hover:bg-white/[0.05] hover:text-fg"
+          <Section
+            className="mt-4"
+            title="最近请求"
+            description="最新 8 条请求记录"
+            actions={
+              <Link
+                to="/admin/logs"
+                className="inline-flex items-center gap-1 text-[12px] text-muted hover:text-fg"
+              >
+                查看全部日志
+                <ArrowRight className="h-3 w-3" aria-hidden />
+              </Link>
+            }
+            bodyClassName="p-0"
           >
-            查看日志
-            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
-          </Link>
-        </div>
-
-        {requests.status === 'error' && !requests.data ? (
-          <ErrorState title="最近请求加载失败" error={requests.error} onRetry={requests.reload} />
-        ) : (
-          <RequestsTable
-            items={requests.data?.items ?? []}
-            loading={requests.status === 'loading'}
-            onSelect={setSelected}
-          />
-        )}
-      </Card>
-
-      <Dialog
-        open={Boolean(selected)}
-        onOpenChange={(open) => !open && setSelected(null)}
-        title="请求详情"
-        description={selected ? formatTime(selected.ts) : undefined}
-        size="md"
-      >
-        {selected ? (
-          <dl className="space-y-2 text-[12.5px]">
-            {[
-              ['路径', selected.path],
-              ['状态码', String(selected.status)],
-              ['类型', selected.kind],
-              ['排队耗时', formatMs(selected.queue_ms)],
-              ['上游耗时', formatMs(selected.upstream_ms)],
-              ['总耗时', formatMs(selected.total_ms)],
-              ['密钥', selected.key_name ?? shortId(selected.key_id)],
-              ['代理', selected.proxy_id ?? '—'],
-              ['错误码', selected.error_code ?? '—'],
-            ].map(([label, value]) => (
-              <div key={label} className="flex items-baseline justify-between gap-4 border-b border-line/60 pb-2 last:border-b-0">
-                <dt className="text-faint">{label}</dt>
-                <dd className={cn('truncate text-right text-muted', label === '路径' && 'mono text-[11.5px]')}>{value}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : null}
-      </Dialog>
-
-      {stats.status === 'success' && s && s.series.length === 0 ? (
-        <div className="mt-4 flex items-center gap-2 rounded-xl border border-warn/20 bg-warn-soft px-3.5 py-2.5 text-[12px] text-warn">
-          <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
-          当前窗口内没有请求数据，图表与统计将以 0 显示。
-        </div>
+            {requests.status === 'error' && !requests.data ? (
+              <ErrorState title="最近请求加载失败" error={requests.error} onRetry={requests.reload} />
+            ) : requests.data && requests.data.items.length === 0 ? (
+              <EmptyState
+                icon={Clock}
+                title="还没有请求"
+                description="创建 API 密钥并调用 /v1/chat/completions 或 /v1/images/generations 后，请求会显示在这里。"
+              />
+            ) : (
+              <>
+                <div className="divide-y divide-line/70 md:hidden">
+                  {(requests.data?.items ?? []).map((row) => (
+                    <div key={row.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <Badge tone={row.kind === 'image' ? 'blue' : 'gray'}>
+                            {row.kind === 'image' ? '图片' : row.kind === 'chat' ? '对话' : '其它'}
+                          </Badge>
+                          <span className="text-[11px] text-faint">{formatTime(row.ts)}</span>
+                        </div>
+                        <p className="mono mt-1 truncate text-[11px] text-muted">{row.path}</p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <Badge tone={statusTone(row.status)}>{row.status}</Badge>
+                        <span className="nums text-[11px] text-muted">{formatMs(row.total_ms)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="hidden md:block">
+                  <TableWrap>
+                    <thead>
+                      <tr>
+                        <Th>时间</Th>
+                        <Th>类型</Th>
+                        <Th className="hidden sm:table-cell">路径</Th>
+                        <Th>状态</Th>
+                        <Th>耗时</Th>
+                        <Th className="hidden md:table-cell">密钥</Th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(requests.data?.items ?? []).map((row) => (
+                        <RequestRowItem key={row.id} row={row} />
+                      ))}
+                    </tbody>
+                  </TableWrap>
+                </div>
+              </>
+            )}
+          </Section>
+        </>
       ) : null}
+
+      {data && system.data && system.data.upstream?.mode !== 'socks' && (
+        <p className="mt-4 flex items-center gap-1.5 text-[11.5px] text-faint">
+          <Network className="h-3.5 w-3.5" aria-hidden />
+          当前未使用 SOCKS 代理，可在「代理池」新增节点，或在「配置中心」配置代理订阅。
+        </p>
+      )}
     </div>
   );
 }

@@ -91,6 +91,16 @@ function normalizeMessages(params) {
   throw new DuckAIError('chat requires either prompt or messages', { code: 'ERR_BAD_REQUEST' });
 }
 
+const CHALLENGE_MARKERS =
+  /window\.__Cpn|__cpi\.php|__cpsModal|datadome|captcha-delivery\.com|cdn-cgi\/challenge-platform|cf-chl-|Just a moment|Attention Required|Access Denied/i;
+
+/** 是否为 HTML 页面 / DataDome 挑战脚本。这类响应不能当 error code，也不能原样回显。 */
+function looksLikeChallenge(text) {
+  const value = String(text || '');
+  if (/<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>]/i.test(value)) return true;
+  return CHALLENGE_MARKERS.test(value);
+}
+
 function signals() {
   return b64json({
     start: Date.now(),
@@ -397,7 +407,41 @@ class DuckAIClient {
     } catch {}
     if (!body) {
       const parsed = parseDelimitedError(text);
-      body = { type: parsed.rawType, message: text };
+      const looksHtml = looksLikeChallenge(text);
+      const challengeData = parsed.challengeData || extractChallengeData({ message: text });
+      if (looksHtml) {
+        // duck.ai / DataDome 的挑战页或拦截页是 HTML，绝不能把整页 HTML 当作 error code
+        // 或原样返回给客户端；标记为可重试的 HTML 挑战，交给代理池换出口。
+        body = {
+          type: challengeData ? 'ERR_CHALLENGE' : 'ERR_HTML_CHALLENGE',
+          message: challengeData
+            ? 'duck.ai returned an HTML captcha challenge'
+            : `duck.ai returned an HTML page instead of JSON (HTTP ${response.status}); the exit may be blocked`,
+          ...(challengeData ? { challengeData } : {}),
+        };
+      } else {
+        const rawType =
+          typeof parsed.rawType === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(parsed.rawType)
+            ? parsed.rawType
+            : null;
+        const message = String(parsed.serverMessage || text || '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 300);
+        body = {
+          type: rawType || 'ERR_UPSTREAM',
+          message: message || `duck.ai returned a non-JSON response (HTTP ${response.status})`,
+          ...(challengeData ? { challengeData } : {}),
+        };
+      }
+    }
+    if (body && typeof body === 'object') {
+      for (const key of ['message', 'serverMessage']) {
+        if (typeof body[key] === 'string' && looksLikeChallenge(body[key])) {
+          body[key] = 'duck.ai returned a challenge page instead of a normal response; the exit may be blocked';
+          if (!body.type) body.type = 'ERR_HTML_CHALLENGE';
+        }
+      }
     }
     const type = body.type || (body.error && body.error.type) || 'ERR_UNKNOWN';
     const challengeData = extractChallengeData(body);
@@ -407,6 +451,13 @@ class DuckAIClient {
         status: response.status,
         body,
         raw: body,
+      });
+    }
+    if (type === 'ERR_HTML_CHALLENGE') {
+      throw new DuckAIError(body.message, {
+        code: 'ERR_HTML_CHALLENGE',
+        status: response.status >= 500 ? response.status : 502,
+        retriable: true,
       });
     }
     throw new DuckAIError(body.message || body.serverMessage || `duck.ai error: ${type}`, {
