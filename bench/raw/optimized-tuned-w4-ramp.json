@@ -1,0 +1,2370 @@
+{
+  "config": {
+    "root": "/tmp/duck2api-optimized-c8aee6c",
+    "revision": "c8aee6c6de6dd08e29681154a3de920ad9307a33",
+    "workers": [
+      4
+    ],
+    "profiles": [
+      "tuned"
+    ],
+    "concurrency": [
+      16,
+      32,
+      48,
+      64,
+      96,
+      128,
+      192,
+      256,
+      384
+    ],
+    "duration": 30,
+    "warmup": 5,
+    "latency": 30,
+    "tokens": 16,
+    "slow": 10,
+    "failRate": 0,
+    "chat": 256,
+    "queue": 1000,
+    "perKey": 1000,
+    "p95Ms": 450,
+    "maxErrorPct": 1,
+    "max429Pct": 1,
+    "timeoutMs": 10000,
+    "drainMs": 3000,
+    "maxSeconds": 1500,
+    "stopAfterFailures": 2,
+    "pin": "auto",
+    "controlOnly": false
+  },
+  "command": [
+    "/root/.nvm/versions/node/v24.24.0/bin/node",
+    "/root/Duck2Api/gateway/bench/capacity.js",
+    "--root",
+    "/tmp/duck2api-optimized-c8aee6c",
+    "--revision",
+    "c8aee6c6de6dd08e29681154a3de920ad9307a33",
+    "--concurrency",
+    "16,32,48,64,96,128,192,256,384",
+    "--latency",
+    "30",
+    "--tokens",
+    "16",
+    "--slow",
+    "10",
+    "--chat",
+    "256",
+    "--queue",
+    "1000",
+    "--per-key",
+    "1000",
+    "--duration",
+    "30",
+    "--warmup",
+    "5",
+    "--p95-ms",
+    "450",
+    "--max-error-pct",
+    "1",
+    "--max-429-pct",
+    "1",
+    "--timeout-ms",
+    "10000",
+    "--drain-ms",
+    "3000",
+    "--pin",
+    "auto",
+    "--stop-after-failures",
+    "2",
+    "--max-seconds",
+    "1500",
+    "--workers",
+    "4",
+    "--profiles",
+    "tuned",
+    "--out",
+    "/tmp/duck2api-opt-w4-tuned"
+  ],
+  "output": "/tmp/duck2api-opt-w4-tuned",
+  "startedAt": "2027-01-02T05:19:55.873Z",
+  "machine": {
+    "node": "v24.24.0",
+    "platform": "linux",
+    "arch": "x64",
+    "cpus": [
+      {
+        "model": "Intel(R) Xeon(R) Platinum 8180 CPU @ 2.50GHz",
+        "speed": 0
+      },
+      {
+        "model": "Intel(R) Xeon(R) Platinum 8180 CPU @ 2.50GHz",
+        "speed": 0
+      },
+      {
+        "model": "Intel(R) Xeon(R) Platinum 8180 CPU @ 2.50GHz",
+        "speed": 0
+      },
+      {
+        "model": "Intel(R) Xeon(R) Platinum 8180 CPU @ 2.50GHz",
+        "speed": 0
+      }
+    ],
+    "availableParallelism": 4,
+    "totalMemoryBytes": 4111794176,
+    "freeMemoryBytes": 2354286592,
+    "loadAverage": [
+      5.32,
+      4.98,
+      3.86
+    ],
+    "cpuMax": null,
+    "memoryMax": null,
+    "meminfo": "MemTotal:        4015424 kB\nMemFree:         1443748 kB\nMemAvailable:    2299108 kB\nBuffers:           54800 kB\nCached:           959044 kB\nSwapCached:       146672 kB\nActive:          1373532 kB\nInactive:         845040 kB\nActive(anon):    1084544 kB\nInactive(anon):   142400 kB\nActive(file):     288988 kB\nInactive(file):   702640 kB\nUnevictable:        1536 kB\nMlocked:               0 kB\nSwapTotal:       4194300 kB\nSwapFree:        2041088 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:               416 kB\nWriteback:             0 kB\nAnonPages:       1058632 kB\nMapped:           227892 kB\nShmem:             22336 kB\nKReclaimable:     136588 kB\nSlab:             235832 kB\nSReclaimable:     136588 kB\nSUnreclaim:        99244 kB\nKernelStack:        5136 kB\nPageTables:        43896 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:     6202012 kB\nCommitted_AS:    4702496 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:       23672 kB\nVmallocChunk:          0 kB\nPercpu:             3392 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:    139264 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:         0 kB\nFilePmdMapped:         0 kB\nUnaccepted:            0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:      169836 kB\nDirectMap2M:     2975744 kB\nDirectMap1G:     3145728 kB\n",
+    "affinity": "pid 1938157's current affinity list: 0-3",
+    "kernel": "6.12.41+deb13-amd64"
+  },
+  "source": {
+    "label": "c8aee6c6de6dd08e29681154a3de920ad9307a33",
+    "fileCount": 82,
+    "sha256": "316bb17ce90767721b6a9ab559018fb76a7084b8a953f6e50b6edadf650f2681",
+    "files": {
+      "duck-main/package.json": "578cab30bfa9217a04fdbaccfbcc0a959d12c808e85502468e9a2be9f80f1f52",
+      "duck-main/server.js": "adc64c3c74d105d713f52e94b78c0903b18d0a0a80500237643757991bb74c1c",
+      "duck-main/src/auth/admin-session.js": "edf5d8f5fe2217f8d96281cb6d65ce3cfd424fec7ae10f948091e50718141ff6",
+      "duck-main/src/auth/api-key.js": "6fe7d8df1e9c3da35612e59a322f0cad6a6b355cb7486bd2c4019407009a2586",
+      "duck-main/src/auth/index.js": "13b885639832ad18e42d0ada478d8ffc9f455b3f65f52055414122666780f8f0",
+      "duck-main/src/auth/login-limit.js": "ab4cf95bf47c8e2dad18b9097632cc3556f3803efe70ac349ef0b939d5a5bf78",
+      "duck-main/src/auth/password.js": "3fdaae07de0d313c5caec5f33650d027d3a1fb38bad2fd08d541dd7fc43c3722",
+      "duck-main/src/captcha-debug.js": "97b7ff6e53ab4432e2af076df40772fcdea0cb9ac689df27ca0bcf21934e898f",
+      "duck-main/src/captcha-solver.js": "2a7a86f2016552e07dbc173a08ef7d6090fc72a022d95d0914175f87dc95a8ac",
+      "duck-main/src/captcha.js": "5c14ff69355cf817e143168e782c7109b09cb7f817ec07a2256f9da941837295",
+      "duck-main/src/client.js": "d2ac607422c6986eb1ff9213c04402ddd47933c70568dfa0097c52ff292fc29c",
+      "duck-main/src/config.js": "f517d661b5332bb14b7722b54a4173e0b49deb5f304e805e1e828feab811ccb5",
+      "duck-main/src/cookies.js": "3c033a04004ef2fa6da689c466c5eda19faf1dec5b04e3de992c789054895350",
+      "duck-main/src/db/driver.js": "6d8528e0b3b5340d76d8e46b9fb09866bf68848c7239699fc716adc8b2af1a11",
+      "duck-main/src/db/index.js": "d46ba1bc04d7b9289085d423033959fe14e29e3f118e1fe42a69a4d4a66d5068",
+      "duck-main/src/db/migrate.js": "dc7894e9699d8865cfa91822a4dd62ab0eeede814d8c54448bd30caef37b99fc",
+      "duck-main/src/db/migrations/001_init.sql": "29d7da4a732ea701cf012a166c32edce6af4640bcb0ecd70c12c8e3eb3306f00",
+      "duck-main/src/db/migrations/002_model_alias.sql": "a62c67f8daf4cecf27051ae72720b11cf6ced81b81dbe373d587b084c4eac5bf",
+      "duck-main/src/db/migrations/003_proxy_subscriptions.sql": "0db6e5175764aae247fd31fa6848c3bbaaeae9684dbd86967d4a980cb3154a58",
+      "duck-main/src/db/migrations/004_object_storage.sql": "c78b977c491b3a093ab9e84a26ae26eaef92d81494bdd030c92f77437208c9da",
+      "duck-main/src/db/repo/admins.js": "510168cf587f51ab753306bce5f7997a2c9ff8fda0157843a68560ffe3a853ce",
+      "duck-main/src/db/repo/images.js": "bdd5cdf1d3d7893e9561422a62d057ee7b690303738880e1582f0f58f28d866b",
+      "duck-main/src/db/repo/index.js": "1ee07a9256957621373f67801d0fc345bd2d1bc3fc0017175f1f5b276acb51f3",
+      "duck-main/src/db/repo/keys.js": "234c399c6a1a25db7ea6392e556357b609ded616705007214947cc0d273d2d0d",
+      "duck-main/src/db/repo/proxies.js": "9c9f234c62b6344d37576c42e35d732978a678c045542efefaa26bfab751cce3",
+      "duck-main/src/db/repo/requestLog.js": "2c647bdc4cb5939b0eec174406a734b27af4b9c81f9d72a173617476dbb78af9",
+      "duck-main/src/db/repo/sessions.js": "76d02ec280254fa1658385affb20fb03dfb225303ce495634807956fd9d05d75",
+      "duck-main/src/db/repo/settings.js": "4d3a5972098b62b0cb0daf9148408eda5c3aa7332189e68b3e888094c91824f7",
+      "duck-main/src/db/repo/stats.js": "0ba9044f8e642e8ce5182cb0fac3e326ce42bc00eacbffefe08514df7a5b421e",
+      "duck-main/src/db/repo/storage.js": "954230b1610295917c5116a9358258aa03b8930c50f717d6dec6e7d77a4ccc43",
+      "duck-main/src/db/repo/subscriptions.js": "6349a3d10439bd24b837bc39d7b2b191cf67f881a00a7a954b3580e792c093f0",
+      "duck-main/src/db/writer.js": "115721db1ca958aa1bb3ec9ce2060fc31d033ea267288ae1c7c8bb09a4febbdd",
+      "duck-main/src/errors.js": "826d2618adf67791129f605e8ce7b241d3068ae5b8c456943551c78c9c85e308",
+      "duck-main/src/http/deadline.js": "3a5d842f8bf739acebf61b4525441a3ae1c3315385630763b31046df378b850d",
+      "duck-main/src/http/multipart.js": "8020697d78b9cbf9981c05d4a9e1b71e67cdb3f77f45eb8355356c8b401819e6",
+      "duck-main/src/http/sse-writer.js": "d9751f106c2fdf6aa5ff9a2593b700a01347699651719776ef34106b8748ced5",
+      "duck-main/src/image-dedupe.js": "53faac0f780349ce1c2bb3bad1e8c2fd61ebd4baed6f7d563373517cbf2945d8",
+      "duck-main/src/images/meta.js": "22e43b891accf763dc00ab9973f1b4a22a91b7747daa37468f81651724c59032",
+      "duck-main/src/images/retention.js": "910ea8c2c544fa89c9fdf83bc9bbe9ca124f01e489831bbf938e6280526f0910",
+      "duck-main/src/index.js": "c8bff475030d11dfe15386f86e71a8aef4962fc90e29e734fd3379fa5f51c838",
+      "duck-main/src/media.js": "d15ed034588d4dc08d830774907b63c7fb4aa3165db557ea50b5a71c727d1ef2",
+      "duck-main/src/models.js": "128cf96fb33207693a212f3c14b5a79626330c87866e350c8cdbbc43461473a9",
+      "duck-main/src/object-storage.js": "50070951aa33cc2df91e2dd3bd1156e4f0ccbb8aa1f3f49c2ed0b4f9917b08a8",
+      "duck-main/src/observability/logger.js": "a272d16ed256fa03d76c060a2df0c3087de51c551b8bf9c421ecba3fb7c1caed",
+      "duck-main/src/observability/metrics.js": "ff385023750ae5e53818e01e95964d39c06833c52fc3ab96171583c4cceb25d9",
+      "duck-main/src/openai.js": "a49241be0154df64ce481b78be5a84882b541a781d28addd22b2722c76312e61",
+      "duck-main/src/pool.js": "a58fdecde3175c96af13d9a1aa50f02fb07c98a29587c136dcf50867103382d0",
+      "duck-main/src/pow.js": "31881368a5e9812647765623beb245640b9e18c61ffaaf9853c3db898d31cbba",
+      "duck-main/src/proxy/health.js": "717a275137eb15d20279dfa63d9e748772f9235a1c1565ffa56bb7949f3b0ecc",
+      "duck-main/src/proxy/index.js": "43405c8f9f4095d358a04f9ca2cb6dbaea280dbc91b2d16dbc08362bd085d91f",
+      "duck-main/src/proxy/manager.js": "85c7afd8e5be88d93429170da908518ca91a1afc75c2ba6895e5734bc571a5d4",
+      "duck-main/src/proxy/selection.js": "e4c77a9c9a792093f41548d2438bae5462b695dee4ed7607d0d8fe2c0a5b1640",
+      "duck-main/src/proxy/socks5.js": "428fca665113898ba08b4362d5af60f839c3a8b18c405b773fead1840205b31e",
+      "duck-main/src/proxy/subscriptions.js": "1c738ad92aceedfd9e7477dd3714d51f0c4a99ef650483a54aa2ec7b0bda453a",
+      "duck-main/src/proxy/testing/socks-server.js": "07b6c479464f083373ef4a14a1a7d109eb2d372e11643ed2c1f3c7e1d1be4f4d",
+      "duck-main/src/queue/cluster.js": "d559b0abc8f88edd9b56bece3ebe2e6325527a1debfea2bae823e69b63173fa1",
+      "duck-main/src/queue/context.js": "3373a18a2955c01177171ccfa4bec420768d55e46c29d050586f6f6eae1f7dc3",
+      "duck-main/src/queue/resource-broker.js": "a9d31c8ee47fe30e0fefea9a6c45316967e5c5e3b8fa0c11d0d51c3cfb9b3388",
+      "duck-main/src/queue/scheduler.js": "9e55c42372a928c5c2bd3fdd9d8aa6268cfb5bc91efb0b7855d4cb614d846014",
+      "duck-main/src/routes/admin-api/auth-routes.js": "fa14185c5f74f53a337c5f2667610ac680128f51af2ef636bdd5643714efd3e4",
+      "duck-main/src/routes/admin-api/helpers.js": "fdbf7adff6e6244d5814b8723e29fa61d2df17f398b7467ad6fc71f116e596c6",
+      "duck-main/src/routes/admin-api/images-routes.js": "bfcb96593175556aab3f8113edd2e244ca04e04589a7152c6e747aa8e2e6854e",
+      "duck-main/src/routes/admin-api/index.js": "69dd05570cd3132cee280b5a5744004a9999bf88e251592ff01658337d7bc59d",
+      "duck-main/src/routes/admin-api/keys.js": "38082494f93e1e7f7bc2ec31774a1a61cdabf44c8d82012dce571dd05fb7c4ce",
+      "duck-main/src/routes/admin-api/misc-routes.js": "59b8710ad129fec1ee6757940c4f3ee13acf0e239f3edea0186d3493e99c85dc",
+      "duck-main/src/routes/admin-api/proxies-routes.js": "8cd24ada7a1c8b7c1f1a89007e81f030f8368c5b5ed2ee2d7879a77824b0d94a",
+      "duck-main/src/routes/admin-api/proxy-subscriptions-routes.js": "4524c3095100ba4c859152a54dcc6f40f925b875c9a982fe109c330247743c07",
+      "duck-main/src/routes/admin-api/stats-routes.js": "9c7c62fed8e07970dbab192a5298b664b1b64097f306194a8781d9133aed0c82",
+      "duck-main/src/routes/admin-api/storage-routes.js": "289b1800ef66d86ab1fdad91a481728ce0d6bf4f0178e6ae515afcde5b6202e6",
+      "duck-main/src/routes/admin-api/system-routes.js": "dd1e7ce842ecf085648747d812104ee2d2da0db88e6bf5228a5f31b0c4af21de",
+      "duck-main/src/routes/admin-static.js": "22f3c14fd850a5e6efa12cea794d8ffd1fdae1783b007b438aaf38e9cf0eefcc",
+      "duck-main/src/routes/public-gallery.js": "8dd53c8c351f1c3850c095f552a6804ce6baaa08f7353032e2e8ab6ddbb40ea8",
+      "duck-main/src/routes/system.js": "b5e9bf0724b5f3a857e29590ddb1437ad283259926cb23c0979f31d5cd4b284f",
+      "duck-main/src/routes/v1.js": "57cc8e6f58f0647a22d1ea8af8f87a6bddc8c1ecf8a90e39cc6ea42ddde80717",
+      "duck-main/src/sse.js": "e6afe23b91917277960b762887a2a5ca8d19508d814ea755404b1c4af86e2a39",
+      "duck-main/src/upstream/breaker.js": "3b560c7e2504c3f1190e1f90f80c218c996a10ef5c0616dd995c4982de3d0def",
+      "duck-main/src/upstream/retry.js": "95e37c6273b4f6ca0ea5c6eb881a17aa2547aa6ee6d0653c07833570dc13b12a",
+      "duck-main/src/util.js": "b7feee70786129efe7abda1a762dca770af1dcdd5047464fc4688017bbb20406",
+      "package-lock.json": "7d1bae274f35e983a55d3e9e7814c596e46208f4e70029e52c5500e1f764b445",
+      "package.json": "a15b454e03c3c65b1331bb480375ba63385f3415191fabce55889f089b0eb2a3",
+      "scripts/loadtest.js": "406c035b7934ba6ed6d7342c8fcf5d2d83be0487a75f93380449eaac8ecce91f",
+      "scripts/stub-upstream.js": "1ba9e4b5af272cb04da94b3af4dfe13065581ec74ca0319c550c9e04edba7d6b"
+    }
+  },
+  "stages": [
+    {
+      "profile": "tuned",
+      "workers": 4,
+      "concurrency": 16,
+      "pass": true,
+      "successRps": 69.44,
+      "errorPct": 0,
+      "rate429Pct": 0,
+      "gateway": {
+        "perProcess": [
+          {
+            "pid": 1938209,
+            "workerId": 1,
+            "role": "worker",
+            "samples": 116,
+            "cpuPct": 21.49,
+            "rssPeakMiB": 170.46,
+            "activeMean": 3.69,
+            "activePeak": 5,
+            "pendingMean": 0.09,
+            "pendingPeak": 2,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938210,
+            "workerId": 2,
+            "role": "worker",
+            "samples": 116,
+            "cpuPct": 28.43,
+            "rssPeakMiB": 177.01,
+            "activeMean": 5.59,
+            "activePeak": 7,
+            "pendingMean": 0.09,
+            "pendingPeak": 2,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938211,
+            "workerId": 3,
+            "role": "worker",
+            "samples": 116,
+            "cpuPct": 18.84,
+            "rssPeakMiB": 166.24,
+            "activeMean": 3.19,
+            "activePeak": 4,
+            "pendingMean": 0.04,
+            "pendingPeak": 2,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938201,
+            "workerId": null,
+            "role": "primary",
+            "samples": 115,
+            "cpuPct": 7.83,
+            "rssPeakMiB": 93.83,
+            "activeMean": 0,
+            "activePeak": 0,
+            "pendingMean": 0,
+            "pendingPeak": 0,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938212,
+            "workerId": 4,
+            "role": "worker",
+            "samples": 115,
+            "cpuPct": 16.41,
+            "rssPeakMiB": 145.35,
+            "activeMean": 2.66,
+            "activePeak": 4,
+            "pendingMean": 0.06,
+            "pendingPeak": 1,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          }
+        ],
+        "sampleCount": 114,
+        "activeMean": 15.16,
+        "activeP95": 17,
+        "activePeak": 19,
+        "pendingMean": 0.27,
+        "pendingPeak": 4,
+        "rssPeakMiB": 752.52,
+        "workerCpuPct": 85.17,
+        "totalCpuPct": 93,
+        "upstreamErrors": 0,
+        "clientAborts": 0
+      },
+      "settings": {
+        "chat": 256,
+        "image": 8,
+        "queue": 1000,
+        "perKey": 1000,
+        "queueTimeoutMs": 30000
+      },
+      "affinity": {
+        "gateway": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "helpers": [
+          1,
+          2,
+          3
+        ]
+      },
+      "raw": {
+        "url": "http://127.0.0.1:45939/v1/chat/completions",
+        "concurrency": 16,
+        "slowClients": 0,
+        "slowRate": 1024,
+        "stream": true,
+        "durationS": 30,
+        "drainMs": 3000,
+        "wallS": 30.17,
+        "qps": 69.438,
+        "requests": 2095,
+        "normal": {
+          "label": "normal",
+          "requests": 2095,
+          "ok": 2095,
+          "fail5xx": 0,
+          "fail429": 0,
+          "fail429MissingRetryAfter": 0,
+          "fail4xx": 0,
+          "other": 0,
+          "transport": 0,
+          "truncated": 0,
+          "clientTimeouts": 0,
+          "abortedAtStop": 0,
+          "ttfbP50": 9.482986999999412,
+          "ttfbP95": 40.4190709999998,
+          "ttfbMax": 172.31535099999996,
+          "totalP50": 222.12070099999983,
+          "totalP95": 275.65066899999874,
+          "bytes": 7504290,
+          "statuses": {
+            "200": 2095
+          },
+          "errorSamples": []
+        },
+        "slow": null,
+        "rss": {
+          "source": "client-process",
+          "available": false,
+          "error": null,
+          "startMB": null,
+          "peakMB": null,
+          "endMB": null,
+          "targetGrowthPeakPct": null,
+          "targetGrowthEndPct": null,
+          "clientStartMB": 45.7,
+          "clientPeakMB": 232,
+          "clientEndMB": 232,
+          "clientGrowthPeakPct": 407.68,
+          "clientGrowthEndPct": 407.68
+        },
+        "checks": [
+          {
+            "name": "no_5xx",
+            "pass": true,
+            "detail": "5xx=0"
+          },
+          {
+            "name": "no_transport_errors",
+            "pass": true,
+            "detail": "transport=0"
+          },
+          {
+            "name": "429_has_retry_after",
+            "pass": true,
+            "detail": "missing=0"
+          },
+          {
+            "name": "no_truncated_stream",
+            "pass": true,
+            "detail": "truncated=0"
+          },
+          {
+            "name": "no_client_timeout",
+            "pass": true,
+            "detail": "timeouts=0"
+          },
+          {
+            "name": "rss_growth_peak_lt_20pct",
+            "pass": false,
+            "detail": "client peak growth=407.7%"
+          }
+        ],
+        "pass": false,
+        "startedAt": 1798867204584
+      },
+      "args": [
+        "/tmp/duck2api-optimized-c8aee6c/scripts/loadtest.js",
+        "--url",
+        "http://127.0.0.1:45939/v1/chat/completions",
+        "--api-key",
+        "sk-capacity-local-only",
+        "--concurrency",
+        "16",
+        "--duration",
+        "30",
+        "--timeout-ms",
+        "10000",
+        "--drain-ms",
+        "3000",
+        "--progress-ms",
+        "0",
+        "--json",
+        "/tmp/duck2api-opt-w4-tuned/tuned-w4-c16.json"
+      ],
+      "start": 1798867204472,
+      "end": 1798867234797,
+      "process": {
+        "driver": {
+          "samples": 120,
+          "cpuPct": 30.76,
+          "rssPeakMiB": 232
+        },
+        "stub": {
+          "samples": 120,
+          "cpuPct": 12.9,
+          "rssPeakMiB": 72.64
+        },
+        "adapter": {
+          "samples": 120,
+          "cpuPct": 32.14,
+          "rssPeakMiB": 209.25
+        }
+      },
+      "hostBusyPct": 68.19,
+      "loadAverage": [
+        6.6,
+        5.37,
+        4.04
+      ],
+      "exit": {
+        "code": 0,
+        "signal": null,
+        "wallMs": 30325
+      },
+      "databaseAudit": {
+        "start": 1798867204584,
+        "end": 1798867234797,
+        "rows": [
+          {
+            "status": 200,
+            "errorCode": "",
+            "count": 2095
+          }
+        ],
+        "loggedRequests": 2095,
+        "non429Failures": 0,
+        "loggedSuccesses": 2095,
+        "allHttpRequestsLogged": true,
+        "http200WithSemanticError": 0
+      },
+      "validatedSuccessRps": 69.44,
+      "validatedErrorPct": 0
+    },
+    {
+      "profile": "tuned",
+      "workers": 4,
+      "concurrency": 32,
+      "pass": true,
+      "successRps": 144.48,
+      "errorPct": 0,
+      "rate429Pct": 0,
+      "gateway": {
+        "perProcess": [
+          {
+            "pid": 1938212,
+            "workerId": 4,
+            "role": "worker",
+            "samples": 116,
+            "cpuPct": 15.9,
+            "rssPeakMiB": 179.73,
+            "activeMean": 3.34,
+            "activePeak": 6,
+            "pendingMean": 0.04,
+            "pendingPeak": 1,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938209,
+            "workerId": 1,
+            "role": "worker",
+            "samples": 116,
+            "cpuPct": 38.26,
+            "rssPeakMiB": 256.96,
+            "activeMean": 12.64,
+            "activePeak": 15,
+            "pendingMean": 0.15,
+            "pendingPeak": 2,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938210,
+            "workerId": 2,
+            "role": "worker",
+            "samples": 116,
+            "cpuPct": 34.21,
+            "rssPeakMiB": 254.39,
+            "activeMean": 11.07,
+            "activePeak": 13,
+            "pendingMean": 0.09,
+            "pendingPeak": 2,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938211,
+            "workerId": 3,
+            "role": "worker",
+            "samples": 116,
+            "cpuPct": 15.43,
+            "rssPeakMiB": 194.86,
+            "activeMean": 3.53,
+            "activePeak": 6,
+            "pendingMean": 0.06,
+            "pendingPeak": 1,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938201,
+            "workerId": null,
+            "role": "primary",
+            "samples": 116,
+            "cpuPct": 9.96,
+            "rssPeakMiB": 125.05,
+            "activeMean": 0,
+            "activePeak": 0,
+            "pendingMean": 0,
+            "pendingPeak": 0,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          }
+        ],
+        "sampleCount": 114,
+        "activeMean": 30.62,
+        "activeP95": 33,
+        "activePeak": 36,
+        "pendingMean": 0.35,
+        "pendingPeak": 4,
+        "rssPeakMiB": 1010.11,
+        "workerCpuPct": 103.8,
+        "totalCpuPct": 113.76,
+        "upstreamErrors": 0,
+        "clientAborts": 0
+      },
+      "settings": {
+        "chat": 256,
+        "image": 8,
+        "queue": 1000,
+        "perKey": 1000,
+        "queueTimeoutMs": 30000
+      },
+      "affinity": {
+        "gateway": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "helpers": [
+          1,
+          2,
+          3
+        ]
+      },
+      "raw": {
+        "url": "http://127.0.0.1:45939/v1/chat/completions",
+        "concurrency": 32,
+        "slowClients": 0,
+        "slowRate": 1024,
+        "stream": true,
+        "durationS": 30,
+        "drainMs": 3000,
+        "wallS": 30.26,
+        "qps": 144.491,
+        "requests": 4372,
+        "normal": {
+          "label": "normal",
+          "requests": 4372,
+          "ok": 4372,
+          "fail5xx": 0,
+          "fail429": 0,
+          "fail429MissingRetryAfter": 0,
+          "fail4xx": 0,
+          "other": 0,
+          "transport": 0,
+          "truncated": 0,
+          "clientTimeouts": 0,
+          "abortedAtStop": 0,
+          "ttfbP50": 7.128999000000022,
+          "ttfbP95": 39.547975000001315,
+          "ttfbMax": 144.33883799999967,
+          "totalP50": 214.65947400000005,
+          "totalP95": 256.9472289999994,
+          "bytes": 15660504,
+          "statuses": {
+            "200": 4372
+          },
+          "errorSamples": []
+        },
+        "slow": null,
+        "rss": {
+          "source": "client-process",
+          "available": false,
+          "error": null,
+          "startMB": null,
+          "peakMB": null,
+          "endMB": null,
+          "targetGrowthPeakPct": null,
+          "targetGrowthEndPct": null,
+          "clientStartMB": 45.81,
+          "clientPeakMB": 296.3,
+          "clientEndMB": 296.3,
+          "clientGrowthPeakPct": 546.78,
+          "clientGrowthEndPct": 546.78
+        },
+        "checks": [
+          {
+            "name": "no_5xx",
+            "pass": true,
+            "detail": "5xx=0"
+          },
+          {
+            "name": "no_transport_errors",
+            "pass": true,
+            "detail": "transport=0"
+          },
+          {
+            "name": "429_has_retry_after",
+            "pass": true,
+            "detail": "missing=0"
+          },
+          {
+            "name": "no_truncated_stream",
+            "pass": true,
+            "detail": "truncated=0"
+          },
+          {
+            "name": "no_client_timeout",
+            "pass": true,
+            "detail": "timeouts=0"
+          },
+          {
+            "name": "rss_growth_peak_lt_20pct",
+            "pass": false,
+            "detail": "client peak growth=546.8%"
+          }
+        ],
+        "pass": false,
+        "startedAt": 1798867234848
+      },
+      "args": [
+        "/tmp/duck2api-optimized-c8aee6c/scripts/loadtest.js",
+        "--url",
+        "http://127.0.0.1:45939/v1/chat/completions",
+        "--api-key",
+        "sk-capacity-local-only",
+        "--concurrency",
+        "32",
+        "--duration",
+        "30",
+        "--timeout-ms",
+        "10000",
+        "--drain-ms",
+        "3000",
+        "--progress-ms",
+        "0",
+        "--json",
+        "/tmp/duck2api-opt-w4-tuned/tuned-w4-c32.json"
+      ],
+      "start": 1798867234804,
+      "end": 1798867265161,
+      "process": {
+        "driver": {
+          "samples": 121,
+          "cpuPct": 49.16,
+          "rssPeakMiB": 296.3
+        },
+        "stub": {
+          "samples": 121,
+          "cpuPct": 16.24,
+          "rssPeakMiB": 78.11
+        },
+        "adapter": {
+          "samples": 121,
+          "cpuPct": 44.44,
+          "rssPeakMiB": 218.25
+        }
+      },
+      "hostBusyPct": 62.1,
+      "loadAverage": [
+        5.31,
+        5.18,
+        4.02
+      ],
+      "exit": {
+        "code": 0,
+        "signal": null,
+        "wallMs": 30357
+      },
+      "databaseAudit": {
+        "start": 1798867234848,
+        "end": 1798867265161,
+        "rows": [
+          {
+            "status": 200,
+            "errorCode": "",
+            "count": 4372
+          }
+        ],
+        "loggedRequests": 4372,
+        "non429Failures": 0,
+        "loggedSuccesses": 4372,
+        "allHttpRequestsLogged": true,
+        "http200WithSemanticError": 0
+      },
+      "validatedSuccessRps": 144.48,
+      "validatedErrorPct": 0
+    },
+    {
+      "profile": "tuned",
+      "workers": 4,
+      "concurrency": 48,
+      "pass": true,
+      "successRps": 174.7,
+      "errorPct": 0,
+      "rate429Pct": 0,
+      "gateway": {
+        "perProcess": [
+          {
+            "pid": 1938212,
+            "workerId": 4,
+            "role": "worker",
+            "samples": 116,
+            "cpuPct": 28.36,
+            "rssPeakMiB": 252.73,
+            "activeMean": 11.37,
+            "activePeak": 15,
+            "pendingMean": 0.31,
+            "pendingPeak": 4,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938211,
+            "workerId": 3,
+            "role": "worker",
+            "samples": 115,
+            "cpuPct": 25.17,
+            "rssPeakMiB": 249.49,
+            "activeMean": 9.39,
+            "activePeak": 15,
+            "pendingMean": 0.22,
+            "pendingPeak": 5,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938210,
+            "workerId": 2,
+            "role": "worker",
+            "samples": 115,
+            "cpuPct": 23.01,
+            "rssPeakMiB": 273.01,
+            "activeMean": 8.5,
+            "activePeak": 13,
+            "pendingMean": 0.19,
+            "pendingPeak": 5,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938209,
+            "workerId": 1,
+            "role": "worker",
+            "samples": 115,
+            "cpuPct": 30.25,
+            "rssPeakMiB": 275.21,
+            "activeMean": 12.34,
+            "activePeak": 17,
+            "pendingMean": 0.39,
+            "pendingPeak": 6,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938201,
+            "workerId": null,
+            "role": "primary",
+            "samples": 115,
+            "cpuPct": 10.17,
+            "rssPeakMiB": 140.25,
+            "activeMean": 0,
+            "activePeak": 0,
+            "pendingMean": 0,
+            "pendingPeak": 0,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          }
+        ],
+        "sampleCount": 114,
+        "activeMean": 41.48,
+        "activeP95": 49,
+        "activePeak": 53,
+        "pendingMean": 1.06,
+        "pendingPeak": 10,
+        "rssPeakMiB": 1190.6,
+        "workerCpuPct": 106.79,
+        "totalCpuPct": 116.96,
+        "upstreamErrors": 0,
+        "clientAborts": 0
+      },
+      "settings": {
+        "chat": 256,
+        "image": 8,
+        "queue": 1000,
+        "perKey": 1000,
+        "queueTimeoutMs": 30000
+      },
+      "affinity": {
+        "gateway": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "helpers": [
+          1,
+          2,
+          3
+        ]
+      },
+      "raw": {
+        "url": "http://127.0.0.1:45939/v1/chat/completions",
+        "concurrency": 48,
+        "slowClients": 0,
+        "slowRate": 1024,
+        "stream": true,
+        "durationS": 30,
+        "drainMs": 3000,
+        "wallS": 30.24,
+        "qps": 174.714,
+        "requests": 5283,
+        "normal": {
+          "label": "normal",
+          "requests": 5283,
+          "ok": 5283,
+          "fail5xx": 0,
+          "fail429": 0,
+          "fail429MissingRetryAfter": 0,
+          "fail4xx": 0,
+          "other": 0,
+          "transport": 0,
+          "truncated": 0,
+          "clientTimeouts": 0,
+          "abortedAtStop": 0,
+          "ttfbP50": 23.83726899999965,
+          "ttfbP95": 111.23652500000026,
+          "ttfbMax": 393.0182419999983,
+          "totalP50": 258.94690699999956,
+          "totalP95": 373.5612650000003,
+          "bytes": 18923706,
+          "statuses": {
+            "200": 5283
+          },
+          "errorSamples": []
+        },
+        "slow": null,
+        "rss": {
+          "source": "client-process",
+          "available": false,
+          "error": null,
+          "startMB": null,
+          "peakMB": null,
+          "endMB": null,
+          "targetGrowthPeakPct": null,
+          "targetGrowthEndPct": null,
+          "clientStartMB": 47.49,
+          "clientPeakMB": 297.34,
+          "clientEndMB": 297.34,
+          "clientGrowthPeakPct": 526.07,
+          "clientGrowthEndPct": 526.07
+        },
+        "checks": [
+          {
+            "name": "no_5xx",
+            "pass": true,
+            "detail": "5xx=0"
+          },
+          {
+            "name": "no_transport_errors",
+            "pass": true,
+            "detail": "transport=0"
+          },
+          {
+            "name": "429_has_retry_after",
+            "pass": true,
+            "detail": "missing=0"
+          },
+          {
+            "name": "no_truncated_stream",
+            "pass": true,
+            "detail": "truncated=0"
+          },
+          {
+            "name": "no_client_timeout",
+            "pass": true,
+            "detail": "timeouts=0"
+          },
+          {
+            "name": "rss_growth_peak_lt_20pct",
+            "pass": false,
+            "detail": "client peak growth=526.1%"
+          }
+        ],
+        "pass": false,
+        "startedAt": 1798867265237
+      },
+      "args": [
+        "/tmp/duck2api-optimized-c8aee6c/scripts/loadtest.js",
+        "--url",
+        "http://127.0.0.1:45939/v1/chat/completions",
+        "--api-key",
+        "sk-capacity-local-only",
+        "--concurrency",
+        "48",
+        "--duration",
+        "30",
+        "--timeout-ms",
+        "10000",
+        "--drain-ms",
+        "3000",
+        "--progress-ms",
+        "0",
+        "--json",
+        "/tmp/duck2api-opt-w4-tuned/tuned-w4-c48.json"
+      ],
+      "start": 1798867265169,
+      "end": 1798867295550,
+      "process": {
+        "driver": {
+          "samples": 121,
+          "cpuPct": 51.12,
+          "rssPeakMiB": 296.96
+        },
+        "stub": {
+          "samples": 121,
+          "cpuPct": 16.43,
+          "rssPeakMiB": 91.71
+        },
+        "adapter": {
+          "samples": 121,
+          "cpuPct": 46.11,
+          "rssPeakMiB": 224.25
+        }
+      },
+      "hostBusyPct": 82.21,
+      "loadAverage": [
+        6.28,
+        5.42,
+        4.14
+      ],
+      "exit": {
+        "code": 0,
+        "signal": null,
+        "wallMs": 30381
+      },
+      "databaseAudit": {
+        "start": 1798867265237,
+        "end": 1798867295550,
+        "rows": [
+          {
+            "status": 200,
+            "errorCode": "",
+            "count": 5283
+          }
+        ],
+        "loggedRequests": 5283,
+        "non429Failures": 0,
+        "loggedSuccesses": 5283,
+        "allHttpRequestsLogged": true,
+        "http200WithSemanticError": 0
+      },
+      "validatedSuccessRps": 174.7,
+      "validatedErrorPct": 0
+    },
+    {
+      "profile": "tuned",
+      "workers": 4,
+      "concurrency": 64,
+      "pass": true,
+      "successRps": 236.09,
+      "errorPct": 0,
+      "rate429Pct": 0,
+      "gateway": {
+        "perProcess": [
+          {
+            "pid": 1938212,
+            "workerId": 4,
+            "role": "worker",
+            "samples": 115,
+            "cpuPct": 29.38,
+            "rssPeakMiB": 279.48,
+            "activeMean": 12.93,
+            "activePeak": 20,
+            "pendingMean": 0.29,
+            "pendingPeak": 5,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938201,
+            "workerId": null,
+            "role": "primary",
+            "samples": 116,
+            "cpuPct": 10.05,
+            "rssPeakMiB": 195.19,
+            "activeMean": 0,
+            "activePeak": 0,
+            "pendingMean": 0,
+            "pendingPeak": 0,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938211,
+            "workerId": 3,
+            "role": "worker",
+            "samples": 115,
+            "cpuPct": 31.66,
+            "rssPeakMiB": 273.24,
+            "activeMean": 14.27,
+            "activePeak": 20,
+            "pendingMean": 0.3,
+            "pendingPeak": 4,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938210,
+            "workerId": 2,
+            "role": "worker",
+            "samples": 115,
+            "cpuPct": 28.67,
+            "rssPeakMiB": 297.39,
+            "activeMean": 12.58,
+            "activePeak": 17,
+            "pendingMean": 0.37,
+            "pendingPeak": 5,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938209,
+            "workerId": 1,
+            "role": "worker",
+            "samples": 115,
+            "cpuPct": 31.82,
+            "rssPeakMiB": 300.83,
+            "activeMean": 14.44,
+            "activePeak": 21,
+            "pendingMean": 0.3,
+            "pendingPeak": 5,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          }
+        ],
+        "sampleCount": 114,
+        "activeMean": 54.28,
+        "activeP95": 64,
+        "activePeak": 67,
+        "pendingMean": 1.26,
+        "pendingPeak": 8,
+        "rssPeakMiB": 1346.13,
+        "workerCpuPct": 121.53,
+        "totalCpuPct": 131.58,
+        "upstreamErrors": 0,
+        "clientAborts": 0
+      },
+      "settings": {
+        "chat": 256,
+        "image": 8,
+        "queue": 1000,
+        "perKey": 1000,
+        "queueTimeoutMs": 30000
+      },
+      "affinity": {
+        "gateway": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "helpers": [
+          1,
+          2,
+          3
+        ]
+      },
+      "raw": {
+        "url": "http://127.0.0.1:45939/v1/chat/completions",
+        "concurrency": 64,
+        "slowClients": 0,
+        "slowRate": 1024,
+        "stream": true,
+        "durationS": 30,
+        "drainMs": 3000,
+        "wallS": 30.2,
+        "qps": 236.077,
+        "requests": 7130,
+        "normal": {
+          "label": "normal",
+          "requests": 7130,
+          "ok": 7130,
+          "fail5xx": 0,
+          "fail429": 0,
+          "fail429MissingRetryAfter": 0,
+          "fail4xx": 0,
+          "other": 0,
+          "transport": 0,
+          "truncated": 0,
+          "clientTimeouts": 0,
+          "abortedAtStop": 0,
+          "ttfbP50": 33.493185999999696,
+          "ttfbP95": 134.02053100000012,
+          "ttfbMax": 220.00694900000008,
+          "totalP50": 261.3098200000004,
+          "totalP95": 345.7752189999992,
+          "bytes": 25539660,
+          "statuses": {
+            "200": 7130
+          },
+          "errorSamples": []
+        },
+        "slow": null,
+        "rss": {
+          "source": "client-process",
+          "available": false,
+          "error": null,
+          "startMB": null,
+          "peakMB": null,
+          "endMB": null,
+          "targetGrowthPeakPct": null,
+          "targetGrowthEndPct": null,
+          "clientStartMB": 45.62,
+          "clientPeakMB": 340.54,
+          "clientEndMB": 340.54,
+          "clientGrowthPeakPct": 646.52,
+          "clientGrowthEndPct": 646.52
+        },
+        "checks": [
+          {
+            "name": "no_5xx",
+            "pass": true,
+            "detail": "5xx=0"
+          },
+          {
+            "name": "no_transport_errors",
+            "pass": true,
+            "detail": "transport=0"
+          },
+          {
+            "name": "429_has_retry_after",
+            "pass": true,
+            "detail": "missing=0"
+          },
+          {
+            "name": "no_truncated_stream",
+            "pass": true,
+            "detail": "truncated=0"
+          },
+          {
+            "name": "no_client_timeout",
+            "pass": true,
+            "detail": "timeouts=0"
+          },
+          {
+            "name": "rss_growth_peak_lt_20pct",
+            "pass": false,
+            "detail": "client peak growth=646.5%"
+          }
+        ],
+        "pass": false,
+        "startedAt": 1798867295633
+      },
+      "args": [
+        "/tmp/duck2api-optimized-c8aee6c/scripts/loadtest.js",
+        "--url",
+        "http://127.0.0.1:45939/v1/chat/completions",
+        "--api-key",
+        "sk-capacity-local-only",
+        "--concurrency",
+        "64",
+        "--duration",
+        "30",
+        "--timeout-ms",
+        "10000",
+        "--drain-ms",
+        "3000",
+        "--progress-ms",
+        "0",
+        "--json",
+        "/tmp/duck2api-opt-w4-tuned/tuned-w4-c64.json"
+      ],
+      "start": 1798867295558,
+      "end": 1798867325909,
+      "process": {
+        "driver": {
+          "samples": 120,
+          "cpuPct": 62.87,
+          "rssPeakMiB": 340.54
+        },
+        "stub": {
+          "samples": 120,
+          "cpuPct": 17.95,
+          "rssPeakMiB": 92.84
+        },
+        "adapter": {
+          "samples": 120,
+          "cpuPct": 52.12,
+          "rssPeakMiB": 230.88
+        }
+      },
+      "hostBusyPct": 80.46,
+      "loadAverage": [
+        6.12,
+        5.48,
+        4.2
+      ],
+      "exit": {
+        "code": 0,
+        "signal": null,
+        "wallMs": 30351
+      },
+      "databaseAudit": {
+        "start": 1798867295633,
+        "end": 1798867325909,
+        "rows": [
+          {
+            "status": 200,
+            "errorCode": "",
+            "count": 7130
+          }
+        ],
+        "loggedRequests": 7130,
+        "non429Failures": 0,
+        "loggedSuccesses": 7130,
+        "allHttpRequestsLogged": true,
+        "http200WithSemanticError": 0
+      },
+      "validatedSuccessRps": 236.09,
+      "validatedErrorPct": 0
+    },
+    {
+      "profile": "tuned",
+      "workers": 4,
+      "concurrency": 96,
+      "pass": true,
+      "successRps": 309.88,
+      "errorPct": 0,
+      "rate429Pct": 0,
+      "gateway": {
+        "perProcess": [
+          {
+            "pid": 1938211,
+            "workerId": 3,
+            "role": "worker",
+            "samples": 116,
+            "cpuPct": 29.12,
+            "rssPeakMiB": 298.99,
+            "activeMean": 14.66,
+            "activePeak": 28,
+            "pendingMean": 0.36,
+            "pendingPeak": 7,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938209,
+            "workerId": 1,
+            "role": "worker",
+            "samples": 116,
+            "cpuPct": 30.54,
+            "rssPeakMiB": 330.03,
+            "activeMean": 16.46,
+            "activePeak": 27,
+            "pendingMean": 0.34,
+            "pendingPeak": 8,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938210,
+            "workerId": 2,
+            "role": "worker",
+            "samples": 116,
+            "cpuPct": 36.99,
+            "rssPeakMiB": 326.79,
+            "activeMean": 20.21,
+            "activePeak": 35,
+            "pendingMean": 0.28,
+            "pendingPeak": 6,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938201,
+            "workerId": null,
+            "role": "primary",
+            "samples": 116,
+            "cpuPct": 10.43,
+            "rssPeakMiB": 195.92,
+            "activeMean": 0,
+            "activePeak": 0,
+            "pendingMean": 0,
+            "pendingPeak": 0,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938212,
+            "workerId": 4,
+            "role": "worker",
+            "samples": 115,
+            "cpuPct": 41.02,
+            "rssPeakMiB": 324.73,
+            "activeMean": 24.19,
+            "activePeak": 35,
+            "pendingMean": 0.31,
+            "pendingPeak": 7,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          }
+        ],
+        "sampleCount": 114,
+        "activeMean": 75.81,
+        "activeP95": 93,
+        "activePeak": 106,
+        "pendingMean": 1.25,
+        "pendingPeak": 9,
+        "rssPeakMiB": 1476.32,
+        "workerCpuPct": 137.67,
+        "totalCpuPct": 148.1,
+        "upstreamErrors": 0,
+        "clientAborts": 0
+      },
+      "settings": {
+        "chat": 256,
+        "image": 8,
+        "queue": 1000,
+        "perKey": 1000,
+        "queueTimeoutMs": 30000
+      },
+      "affinity": {
+        "gateway": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "helpers": [
+          1,
+          2,
+          3
+        ]
+      },
+      "raw": {
+        "url": "http://127.0.0.1:45939/v1/chat/completions",
+        "concurrency": 96,
+        "slowClients": 0,
+        "slowRate": 1024,
+        "stream": true,
+        "durationS": 30,
+        "drainMs": 3000,
+        "wallS": 30.48,
+        "qps": 309.865,
+        "requests": 9445,
+        "normal": {
+          "label": "normal",
+          "requests": 9445,
+          "ok": 9445,
+          "fail5xx": 0,
+          "fail429": 0,
+          "fail429MissingRetryAfter": 0,
+          "fail4xx": 0,
+          "other": 0,
+          "transport": 0,
+          "truncated": 0,
+          "clientTimeouts": 0,
+          "abortedAtStop": 0,
+          "ttfbP50": 61.1914969999998,
+          "ttfbP95": 195.70960699999705,
+          "ttfbMax": 612.8900360000007,
+          "totalP50": 296.22098700000015,
+          "totalP95": 416.319343000001,
+          "bytes": 33831990,
+          "statuses": {
+            "200": 9445
+          },
+          "errorSamples": []
+        },
+        "slow": null,
+        "rss": {
+          "source": "client-process",
+          "available": false,
+          "error": null,
+          "startMB": null,
+          "peakMB": null,
+          "endMB": null,
+          "targetGrowthPeakPct": null,
+          "targetGrowthEndPct": null,
+          "clientStartMB": 45.74,
+          "clientPeakMB": 383.37,
+          "clientEndMB": 383.37,
+          "clientGrowthPeakPct": 738.18,
+          "clientGrowthEndPct": 738.18
+        },
+        "checks": [
+          {
+            "name": "no_5xx",
+            "pass": true,
+            "detail": "5xx=0"
+          },
+          {
+            "name": "no_transport_errors",
+            "pass": true,
+            "detail": "transport=0"
+          },
+          {
+            "name": "429_has_retry_after",
+            "pass": true,
+            "detail": "missing=0"
+          },
+          {
+            "name": "no_truncated_stream",
+            "pass": true,
+            "detail": "truncated=0"
+          },
+          {
+            "name": "no_client_timeout",
+            "pass": true,
+            "detail": "timeouts=0"
+          },
+          {
+            "name": "rss_growth_peak_lt_20pct",
+            "pass": false,
+            "detail": "client peak growth=738.2%"
+          }
+        ],
+        "pass": false,
+        "startedAt": 1798867325964
+      },
+      "args": [
+        "/tmp/duck2api-optimized-c8aee6c/scripts/loadtest.js",
+        "--url",
+        "http://127.0.0.1:45939/v1/chat/completions",
+        "--api-key",
+        "sk-capacity-local-only",
+        "--concurrency",
+        "96",
+        "--duration",
+        "30",
+        "--timeout-ms",
+        "10000",
+        "--drain-ms",
+        "3000",
+        "--progress-ms",
+        "0",
+        "--json",
+        "/tmp/duck2api-opt-w4-tuned/tuned-w4-c96.json"
+      ],
+      "start": 1798867325915,
+      "end": 1798867356512,
+      "process": {
+        "driver": {
+          "samples": 121,
+          "cpuPct": 74.76,
+          "rssPeakMiB": 383.12
+        },
+        "stub": {
+          "samples": 121,
+          "cpuPct": 21.48,
+          "rssPeakMiB": 118.53
+        },
+        "adapter": {
+          "samples": 121,
+          "cpuPct": 62.34,
+          "rssPeakMiB": 237
+        }
+      },
+      "hostBusyPct": 81.62,
+      "loadAverage": [
+        5.94,
+        5.52,
+        4.26
+      ],
+      "exit": {
+        "code": 0,
+        "signal": null,
+        "wallMs": 30596
+      },
+      "databaseAudit": {
+        "start": 1798867325964,
+        "end": 1798867356512,
+        "rows": [
+          {
+            "status": 200,
+            "errorCode": "",
+            "count": 9445
+          }
+        ],
+        "loggedRequests": 9445,
+        "non429Failures": 0,
+        "loggedSuccesses": 9445,
+        "allHttpRequestsLogged": true,
+        "http200WithSemanticError": 0
+      },
+      "validatedSuccessRps": 309.88,
+      "validatedErrorPct": 0
+    },
+    {
+      "profile": "tuned",
+      "workers": 4,
+      "concurrency": 128,
+      "pass": false,
+      "successRps": 335.17,
+      "errorPct": 0,
+      "rate429Pct": 0,
+      "gateway": {
+        "perProcess": [
+          {
+            "pid": 1938212,
+            "workerId": 4,
+            "role": "worker",
+            "samples": 115,
+            "cpuPct": 36.06,
+            "rssPeakMiB": 356.78,
+            "activeMean": 24.84,
+            "activePeak": 49,
+            "pendingMean": 0.88,
+            "pendingPeak": 16,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938201,
+            "workerId": null,
+            "role": "primary",
+            "samples": 116,
+            "cpuPct": 10.2,
+            "rssPeakMiB": 195.92,
+            "activeMean": 0,
+            "activePeak": 0,
+            "pendingMean": 0,
+            "pendingPeak": 0,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938209,
+            "workerId": 1,
+            "role": "worker",
+            "samples": 115,
+            "cpuPct": 29.65,
+            "rssPeakMiB": 357.28,
+            "activeMean": 18.64,
+            "activePeak": 40,
+            "pendingMean": 0.5,
+            "pendingPeak": 9,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938210,
+            "workerId": 2,
+            "role": "worker",
+            "samples": 115,
+            "cpuPct": 32.02,
+            "rssPeakMiB": 355.66,
+            "activeMean": 20.3,
+            "activePeak": 43,
+            "pendingMean": 0.34,
+            "pendingPeak": 10,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938211,
+            "workerId": 3,
+            "role": "worker",
+            "samples": 115,
+            "cpuPct": 36.7,
+            "rssPeakMiB": 331.94,
+            "activeMean": 25.83,
+            "activePeak": 43,
+            "pendingMean": 0.53,
+            "pendingPeak": 10,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          }
+        ],
+        "sampleCount": 114,
+        "activeMean": 89.81,
+        "activeP95": 123,
+        "activePeak": 128,
+        "pendingMean": 2.26,
+        "pendingPeak": 30,
+        "rssPeakMiB": 1582.76,
+        "workerCpuPct": 134.43,
+        "totalCpuPct": 144.63,
+        "upstreamErrors": 0,
+        "clientAborts": 0
+      },
+      "settings": {
+        "chat": 256,
+        "image": 8,
+        "queue": 1000,
+        "perKey": 1000,
+        "queueTimeoutMs": 30000
+      },
+      "affinity": {
+        "gateway": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "helpers": [
+          1,
+          2,
+          3
+        ]
+      },
+      "raw": {
+        "url": "http://127.0.0.1:45939/v1/chat/completions",
+        "concurrency": 128,
+        "slowClients": 0,
+        "slowRate": 1024,
+        "stream": true,
+        "durationS": 30,
+        "drainMs": 3000,
+        "wallS": 30.42,
+        "qps": 335.196,
+        "requests": 10196,
+        "normal": {
+          "label": "normal",
+          "requests": 10196,
+          "ok": 10196,
+          "fail5xx": 0,
+          "fail429": 0,
+          "fail429MissingRetryAfter": 0,
+          "fail4xx": 0,
+          "other": 0,
+          "transport": 0,
+          "truncated": 0,
+          "clientTimeouts": 0,
+          "abortedAtStop": 0,
+          "ttfbP50": 88.24097500000062,
+          "ttfbP95": 305.1565039999987,
+          "ttfbMax": 977.576385999997,
+          "totalP50": 331.396444,
+          "totalP95": 604.1186130000006,
+          "bytes": 36522072,
+          "statuses": {
+            "200": 10196
+          },
+          "errorSamples": []
+        },
+        "slow": null,
+        "rss": {
+          "source": "client-process",
+          "available": false,
+          "error": null,
+          "startMB": null,
+          "peakMB": null,
+          "endMB": null,
+          "targetGrowthPeakPct": null,
+          "targetGrowthEndPct": null,
+          "clientStartMB": 45.81,
+          "clientPeakMB": 383.68,
+          "clientEndMB": 383.68,
+          "clientGrowthPeakPct": 737.56,
+          "clientGrowthEndPct": 737.56
+        },
+        "checks": [
+          {
+            "name": "no_5xx",
+            "pass": true,
+            "detail": "5xx=0"
+          },
+          {
+            "name": "no_transport_errors",
+            "pass": true,
+            "detail": "transport=0"
+          },
+          {
+            "name": "429_has_retry_after",
+            "pass": true,
+            "detail": "missing=0"
+          },
+          {
+            "name": "no_truncated_stream",
+            "pass": true,
+            "detail": "truncated=0"
+          },
+          {
+            "name": "no_client_timeout",
+            "pass": true,
+            "detail": "timeouts=0"
+          },
+          {
+            "name": "rss_growth_peak_lt_20pct",
+            "pass": false,
+            "detail": "client peak growth=737.6%"
+          }
+        ],
+        "pass": false,
+        "startedAt": 1798867356572
+      },
+      "args": [
+        "/tmp/duck2api-optimized-c8aee6c/scripts/loadtest.js",
+        "--url",
+        "http://127.0.0.1:45939/v1/chat/completions",
+        "--api-key",
+        "sk-capacity-local-only",
+        "--concurrency",
+        "128",
+        "--duration",
+        "30",
+        "--timeout-ms",
+        "10000",
+        "--drain-ms",
+        "3000",
+        "--progress-ms",
+        "0",
+        "--json",
+        "/tmp/duck2api-opt-w4-tuned/tuned-w4-c128.json"
+      ],
+      "start": 1798867356521,
+      "end": 1798867387069,
+      "process": {
+        "driver": {
+          "samples": 121,
+          "cpuPct": 78.48,
+          "rssPeakMiB": 383.68
+        },
+        "stub": {
+          "samples": 121,
+          "cpuPct": 21.74,
+          "rssPeakMiB": 118.9
+        },
+        "adapter": {
+          "samples": 121,
+          "cpuPct": 60.93,
+          "rssPeakMiB": 241.38
+        }
+      },
+      "hostBusyPct": 81.68,
+      "loadAverage": [
+        7.09,
+        5.84,
+        4.4
+      ],
+      "exit": {
+        "code": 0,
+        "signal": null,
+        "wallMs": 30548
+      },
+      "databaseAudit": {
+        "start": 1798867356572,
+        "end": 1798867387069,
+        "rows": [
+          {
+            "status": 200,
+            "errorCode": "",
+            "count": 10196
+          }
+        ],
+        "loggedRequests": 10196,
+        "non429Failures": 0,
+        "loggedSuccesses": 10196,
+        "allHttpRequestsLogged": true,
+        "http200WithSemanticError": 0
+      },
+      "validatedSuccessRps": 335.17,
+      "validatedErrorPct": 0
+    },
+    {
+      "profile": "tuned",
+      "workers": 4,
+      "concurrency": 192,
+      "pass": false,
+      "successRps": 384.62,
+      "errorPct": 0,
+      "rate429Pct": 0,
+      "gateway": {
+        "perProcess": [
+          {
+            "pid": 1938210,
+            "workerId": 2,
+            "role": "worker",
+            "samples": 115,
+            "cpuPct": 39.41,
+            "rssPeakMiB": 404.36,
+            "activeMean": 35.3,
+            "activePeak": 64,
+            "pendingMean": 1.79,
+            "pendingPeak": 36,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938201,
+            "workerId": null,
+            "role": "primary",
+            "samples": 116,
+            "cpuPct": 10.49,
+            "rssPeakMiB": 188.22,
+            "activeMean": 0,
+            "activePeak": 0,
+            "pendingMean": 0,
+            "pendingPeak": 0,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938211,
+            "workerId": 3,
+            "role": "worker",
+            "samples": 115,
+            "cpuPct": 33.99,
+            "rssPeakMiB": 364.06,
+            "activeMean": 26.31,
+            "activePeak": 56,
+            "pendingMean": 0.52,
+            "pendingPeak": 10,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938209,
+            "workerId": 1,
+            "role": "worker",
+            "samples": 114,
+            "cpuPct": 38.6,
+            "rssPeakMiB": 408.64,
+            "activeMean": 31.58,
+            "activePeak": 64,
+            "pendingMean": 1.34,
+            "pendingPeak": 23,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          },
+          {
+            "pid": 1938212,
+            "workerId": 4,
+            "role": "worker",
+            "samples": 114,
+            "cpuPct": 33.06,
+            "rssPeakMiB": 375.15,
+            "activeMean": 24.39,
+            "activePeak": 47,
+            "pendingMean": 0.75,
+            "pendingPeak": 16,
+            "completed": 0,
+            "dropped": 0,
+            "upstreamErrors": 0,
+            "clientAborts": 0
+          }
+        ],
+        "sampleCount": 114,
+        "activeMean": 117.9,
+        "activeP95": 177,
+        "activePeak": 192,
+        "pendingMean": 4.41,
+        "pendingPeak": 50,
+        "rssPeakMiB": 1738.82,
+        "workerCpuPct": 145.06,
+        "totalCpuPct": 155.55,
+        "upstreamErrors": 0,
+        "clientAborts": 0
+      },
+      "settings": {
+        "chat": 256,
+        "image": 8,
+        "queue": 1000,
+        "perKey": 1000,
+        "queueTimeoutMs": 30000
+      },
+      "affinity": {
+        "gateway": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "helpers": [
+          1,
+          2,
+          3
+        ]
+      },
+      "raw": {
+        "url": "http://127.0.0.1:45939/v1/chat/completions",
+        "concurrency": 192,
+        "slowClients": 0,
+        "slowRate": 1024,
+        "stream": true,
+        "durationS": 30,
+        "drainMs": 3000,
+        "wallS": 30.36,
+        "qps": 384.605,
+        "requests": 11677,
+        "normal": {
+          "label": "normal",
+          "requests": 11677,
+          "ok": 11677,
+          "fail5xx": 0,
+          "fail429": 0,
+          "fail429MissingRetryAfter": 0,
+          "fail4xx": 0,
+          "other": 0,
+          "transport": 0,
+          "truncated": 0,
+          "clientTimeouts": 0,
+          "abortedAtStop": 0,
+          "ttfbP50": 201.16217200000028,
+          "ttfbP95": 481.5489350000007,
+          "ttfbMax": 738.6669680000014,
+          "totalP50": 463.5359989999997,
+          "totalP95": 772.2011650000022,
+          "bytes": 41827014,
+          "statuses": {
+            "200": 11677
+          },
+          "errorSamples": []
+        },
+        "slow": null,
+        "rss": {
+          "source": "client-process",
+          "available": false,
+          "error": null,
+          "startMB": null,
+          "peakMB": null,
+          "endMB": null,
+          "targetGrowthPeakPct": null,
+          "targetGrowthEndPct": null,
+          "clientStartMB": 47.75,
+          "clientPeakMB": 379.69,
+          "clientEndMB": 379.69,
+          "clientGrowthPeakPct": 695.1,
+          "clientGrowthEndPct": 695.1
+        },
+        "checks": [
+          {
+            "name": "no_5xx",
+            "pass": true,
+            "detail": "5xx=0"
+          },
+          {
+            "name": "no_transport_errors",
+            "pass": true,
+            "detail": "transport=0"
+          },
+          {
+            "name": "429_has_retry_after",
+            "pass": true,
+            "detail": "missing=0"
+          },
+          {
+            "name": "no_truncated_stream",
+            "pass": true,
+            "detail": "truncated=0"
+          },
+          {
+            "name": "no_client_timeout",
+            "pass": true,
+            "detail": "timeouts=0"
+          },
+          {
+            "name": "rss_growth_peak_lt_20pct",
+            "pass": false,
+            "detail": "client peak growth=695.1%"
+          }
+        ],
+        "pass": false,
+        "startedAt": 1798867387134
+      },
+      "args": [
+        "/tmp/duck2api-optimized-c8aee6c/scripts/loadtest.js",
+        "--url",
+        "http://127.0.0.1:45939/v1/chat/completions",
+        "--api-key",
+        "sk-capacity-local-only",
+        "--concurrency",
+        "192",
+        "--duration",
+        "30",
+        "--timeout-ms",
+        "10000",
+        "--drain-ms",
+        "3000",
+        "--progress-ms",
+        "0",
+        "--json",
+        "/tmp/duck2api-opt-w4-tuned/tuned-w4-c192.json"
+      ],
+      "start": 1798867387083,
+      "end": 1798867417600,
+      "process": {
+        "driver": {
+          "samples": 121,
+          "cpuPct": 82.8,
+          "rssPeakMiB": 379.69
+        },
+        "stub": {
+          "samples": 121,
+          "cpuPct": 24.76,
+          "rssPeakMiB": 164.15
+        },
+        "adapter": {
+          "samples": 121,
+          "cpuPct": 60.73,
+          "rssPeakMiB": 241.13
+        }
+      },
+      "hostBusyPct": 85.46,
+      "loadAverage": [
+        7.4,
+        6.05,
+        4.52
+      ],
+      "exit": {
+        "code": 0,
+        "signal": null,
+        "wallMs": 30518
+      },
+      "databaseAudit": {
+        "start": 1798867387134,
+        "end": 1798867417600,
+        "rows": [
+          {
+            "status": 200,
+            "errorCode": "",
+            "count": 11677
+          }
+        ],
+        "loggedRequests": 11677,
+        "non429Failures": 0,
+        "loggedSuccesses": 11677,
+        "allHttpRequestsLogged": true,
+        "http200WithSemanticError": 0
+      },
+      "validatedSuccessRps": 384.62,
+      "validatedErrorPct": 0
+    }
+  ],
+  "upstream": {
+    "stub": "http://127.0.0.1:39763",
+    "adapter": "http://127.0.0.1:45709",
+    "gatewayMode": "direct/local-native-protocol-adapter",
+    "noCaptcha": true,
+    "noSocks": true,
+    "expectedServiceMs": 190
+  },
+  "profileConfig": {
+    "tuned-w4": {
+      "env": {
+        "HOST": "127.0.0.1",
+        "PORT": "45939",
+        "API_KEY": "sk-capacity-local-only",
+        "WORKERS": "4",
+        "DATA_DIR": "/tmp/duck2api-opt-w4-tuned/tuned-w4-data",
+        "DB_FILE": "/tmp/duck2api-opt-w4-tuned/tuned-w4-data/gateway.db",
+        "OUTPUT_DIR": "/tmp/duck2api-opt-w4-tuned/tuned-w4-data/output",
+        "PROXY_ENV_FILE": "/nonexistent/capacity.env",
+        "LOG_LEVEL": "error",
+        "NODE_ENV": "production",
+        "CROXY_WEB": "0",
+        "CROXY_WEB_PREWARM": "0",
+        "SOCKS_ENABLED": "0",
+        "SOCKS_NODES": "",
+        "READY_REQUIRE_CAPTCHA": "0",
+        "READY_REQUIRE_UPSTREAM": "0",
+        "SHUTDOWN_DRAIN_MS": "2000",
+        "SHUTDOWN_LB_GRACE_MS": "0",
+        "CAPACITY_ROOT": "/tmp/duck2api-optimized-c8aee6c",
+        "CAPACITY_UPSTREAM": "http://127.0.0.1:45709",
+        "CAPACITY_SAMPLE_MS": "250",
+        "CHAT_CONCURRENCY": "256",
+        "QUEUE_MAX_GLOBAL": "1000",
+        "QUEUE_MAX_PER_KEY": "1000"
+      },
+      "effective": {
+        "queue": {
+          "maxGlobal": 1000,
+          "maxPerKey": 1000,
+          "timeoutMs": 30000
+        },
+        "chat": {
+          "maxConcurrency": 256
+        },
+        "image": {
+          "maxConcurrency": 8,
+          "upstreamModel": "gpt-6-luna",
+          "cooldownMs": 0,
+          "includeBase64": true,
+          "publicUrls": true,
+          "retentionDays": 7,
+          "retentionMaxFiles": 5000,
+          "retentionSweepMs": 3600000
+        },
+        "timeouts": {
+          "connectMs": 10000,
+          "firstByteMs": 60000,
+          "idleMs": 60000,
+          "totalMs": 300000,
+          "totalImageMs": 600000,
+          "clientWriteMs": 30000
+        },
+        "stream": {
+          "pingMs": 15000,
+          "maxBufferBytes": 4194304
+        },
+        "pool": {
+          "size": 4,
+          "spare": 2
+        },
+        "breaker": {
+          "errorRate": "0.5",
+          "windowMs": 30000,
+          "minSamples": 20,
+          "probeMs": 60000
+        },
+        "retry": {
+          "max": 2,
+          "baseMs": 500,
+          "maxMs": 8000
+        },
+        "db": {
+          "busyTimeoutMs": 5000,
+          "flushMs": 200,
+          "flushRows": 50
+        },
+        "admin": {
+          "sessionDays": 7,
+          "loginMaxAttempts": 5,
+          "loginWindowMs": 900000
+        },
+        "proxy": {
+          "strategy": "auto",
+          "checkIntervalMs": 300000,
+          "failThreshold": 3,
+          "probeTimeoutMs": 8000,
+          "maxInFlight": 1,
+          "probeTarget": "duck.ai:443",
+          "priorityPenalty": 20,
+          "priorityRecover": 5,
+          "cooldownMs": 30000,
+          "cooldownMaxMs": 300000
+        },
+        "log": {
+          "level": "error",
+          "slowRequestMs": 10000,
+          "format": "text"
+        },
+        "upstream": {
+          "defaultModel": "gpt-6-luna",
+          "requireForReady": false,
+          "systemAsUser": true
+        },
+        "captcha": {
+          "solverUrl": "http://127.0.0.1:9977/topk",
+          "requireForReady": false
+        },
+        "api": {
+          "corsOrigin": "*",
+          "publicBaseUrl": "",
+          "trustProxy": true,
+          "adminCookieSecure": false
+        },
+        "shutdown": {
+          "drainMs": 2000,
+          "lbGraceMs": 0
+        },
+        "croxy": {
+          "enabled": false,
+          "prewarm": false,
+          "apiUrl": "https://www.croxy.network/api/config",
+          "fronts": "",
+          "ips": "",
+          "locale": ""
+        },
+        "socks": {
+          "enabled": false,
+          "nodes": ""
+        },
+        "gallery": {
+          "public": true,
+          "showPrompt": true,
+          "pageSize": 24
+        }
+      },
+      "databaseInitialization": {
+        "file": "/tmp/duck2api-opt-w4-tuned/tuned-w4-data/gateway.db",
+        "driver": "node:sqlite",
+        "epoch": 1,
+        "open": true,
+        "busyTimeoutMs": 5000,
+        "migrations": {
+          "applied": [
+            "001_init",
+            "002_model_alias",
+            "003_proxy_subscriptions",
+            "004_object_storage"
+          ],
+          "skipped": [],
+          "mismatched": []
+        }
+      }
+    }
+  },
+  "probes": {
+    "tuned-w4": {
+      "status": 200,
+      "containsStubText": true,
+      "containsDone": true,
+      "containsError": false,
+      "bytes": 3582
+    }
+  },
+  "finishedAt": "2027-01-02T05:23:37.915Z",
+  "machineAtEnd": {
+    "node": "v24.24.0",
+    "platform": "linux",
+    "arch": "x64",
+    "cpus": [
+      {
+        "model": "Intel(R) Xeon(R) Platinum 8180 CPU @ 2.50GHz",
+        "speed": 0
+      },
+      {
+        "model": "Intel(R) Xeon(R) Platinum 8180 CPU @ 2.50GHz",
+        "speed": 0
+      },
+      {
+        "model": "Intel(R) Xeon(R) Platinum 8180 CPU @ 2.50GHz",
+        "speed": 0
+      },
+      {
+        "model": "Intel(R) Xeon(R) Platinum 8180 CPU @ 2.50GHz",
+        "speed": 0
+      }
+    ],
+    "availableParallelism": 4,
+    "totalMemoryBytes": 4111794176,
+    "freeMemoryBytes": 2143436800,
+    "loadAverage": [
+      7.4,
+      6.05,
+      4.52
+    ],
+    "cpuMax": null,
+    "memoryMax": null,
+    "meminfo": "MemTotal:        4015424 kB\nMemFree:         2037852 kB\nMemAvailable:    2093200 kB\nBuffers:             740 kB\nCached:           225600 kB\nSwapCached:        51112 kB\nActive:          1269016 kB\nInactive:         371340 kB\nActive(anon):    1132804 kB\nInactive(anon):   298620 kB\nActive(file):     136212 kB\nInactive(file):    72720 kB\nUnevictable:        1536 kB\nMlocked:               0 kB\nSwapTotal:       4194300 kB\nSwapFree:        2023656 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:               284 kB\nWriteback:             0 kB\nAnonPages:       1362080 kB\nMapped:           153076 kB\nShmem:             17500 kB\nKReclaimable:     101956 kB\nSlab:             200668 kB\nSReclaimable:     101956 kB\nSUnreclaim:        98712 kB\nKernelStack:        5216 kB\nPageTables:        54676 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:     6202012 kB\nCommitted_AS:    5217804 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:       23780 kB\nVmallocChunk:          0 kB\nPercpu:             3392 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:    137216 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:         0 kB\nFilePmdMapped:         0 kB\nUnaccepted:            0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:      169836 kB\nDirectMap2M:     2975744 kB\nDirectMap1G:     3145728 kB\n",
+    "affinity": "pid 1938157's current affinity list: 0-3",
+    "kernel": "6.12.41+deb13-amd64"
+  },
+  "sourceAtEnd": "316bb17ce90767721b6a9ab559018fb76a7084b8a953f6e50b6edadf650f2681",
+  "sourceUnchanged": true
+}

@@ -178,5 +178,6 @@ SIGTERM cleanup. They use only small/short workloads against the isolated root
 (`CAPACITY_TEST_ROOT` can override it), not a sustained capacity test. Every owned
 child is tagged with a unique run id for cleanup verification.
 
-The current measured numbers and model are in `RESULTS.md`. The exact staged
+Baseline (`11f4bb4`) numbers and model are in `RESULTS.md`; the optimized
+(`c8aee6c`) numbers and model are in `RESULTS-OPTIMIZED.md`. The exact staged
 quiet-host / integrated-source command sequence is in `QUIET-RERUN.md`.

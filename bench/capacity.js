@@ -296,9 +296,13 @@ function auditDatabase(file, stages) {
     const statement = db.prepare(`SELECT status, COALESCE(error_code, '') AS errorCode, COUNT(*) AS count
       FROM request_log WHERE ts >= ? AND ts <= ? GROUP BY status, error_code ORDER BY status, error_code`);
     for (const stage of stages) {
-      const rows = statement.all(stage.start, stage.end);
+      // The probe preceding a driver can finish in the exact same millisecond
+      // as child spawn. Use the driver's own wall-clock start, before it sends
+      // requests, rather than the parent's slightly earlier spawn timestamp.
+      const auditStart = stage.raw.startedAt || stage.start;
+      const rows = statement.all(auditStart, stage.end);
       const failures = rows.filter((row) => row.status !== 429 && (row.status >= 400 || row.errorCode));
-      stage.databaseAudit = { rows, loggedRequests: rows.reduce((sum, row) => sum + Number(row.count), 0),
+      stage.databaseAudit = { start: auditStart, end: stage.end, rows, loggedRequests: rows.reduce((sum, row) => sum + Number(row.count), 0),
         non429Failures: failures.reduce((sum, row) => sum + Number(row.count), 0),
         loggedSuccesses: rows.filter((row) => row.status === 200 && !row.errorCode).reduce((sum, row) => sum + Number(row.count), 0) };
       stage.databaseAudit.allHttpRequestsLogged = stage.databaseAudit.loggedRequests >= stage.raw.requests;
