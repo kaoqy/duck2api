@@ -1,5 +1,5 @@
 import {
-  useEffect,
+  useId,
   type ButtonHTMLAttributes,
   type HTMLAttributes,
   type InputHTMLAttributes,
@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { errorMessage } from '@/lib/api';
 import { cn } from '@/lib/cn';
-import { useCopy } from '@/lib/hooks';
+import { useCopy, useDialog } from '@/lib/hooks';
 
 /* ------------------------------- Button -------------------------------- */
 
@@ -28,17 +28,17 @@ type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'danger-ghos
 type ButtonSize = 'sm' | 'md' | 'lg';
 
 const BUTTON_VARIANT: Record<ButtonVariant, string> = {
-  primary: 'bg-accent text-accent-fg hover:bg-accent/90',
-  secondary: 'border border-line bg-surface text-fg hover:bg-surface-2',
+  primary: 'border border-transparent bg-accent text-accent-fg shadow-sm hover:bg-accent/90',
+  secondary: 'border border-line bg-surface text-fg shadow-sm hover:border-line-strong hover:bg-surface-2',
   ghost: 'text-muted hover:bg-surface-3 hover:text-fg',
   danger: 'bg-danger text-white hover:bg-danger/90',
   'danger-ghost': 'text-danger hover:bg-danger-soft',
 };
 
 const BUTTON_SIZE: Record<ButtonSize, string> = {
-  sm: 'h-8 gap-1.5 px-2.5 text-[12px]',
-  md: 'h-9 gap-1.5 px-3.5 text-[13px]',
-  lg: 'h-10 gap-2 px-4 text-[13.5px]',
+  sm: 'h-9 gap-1.5 px-3 text-[12px]',
+  md: 'h-10 gap-2 px-4 text-[13px]',
+  lg: 'h-11 gap-2 px-5 text-[13.5px]',
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -64,9 +64,10 @@ export function Button({
   return (
     <button
       type={type}
+      aria-busy={loading || undefined}
       disabled={disabled || loading}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-lg font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-lg font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
         BUTTON_VARIANT[variant],
         BUTTON_SIZE[size],
         className,
@@ -113,10 +114,10 @@ export function Section({
   return (
     <Card className={className}>
       {hasHeader ? (
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line/80 px-5 py-4 sm:px-6 sm:py-5">
           <div className="min-w-0">
             {title ? (
-              <h2 className="text-[14px] font-semibold leading-5 text-fg">{title}</h2>
+              <h2 className="text-[14px] font-semibold leading-6 text-fg">{title}</h2>
             ) : null}
             {description ? (
               <p className="mt-1 text-[12.5px] leading-5 text-muted">{description}</p>
@@ -125,7 +126,7 @@ export function Section({
           {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
         </div>
       ) : null}
-      <div className={cn('p-5', bodyClassName)}>{children}</div>
+      <div className={cn(bodyClassName ?? 'p-5 sm:p-6')}>{children}</div>
     </Card>
   );
 }
@@ -134,17 +135,20 @@ export function PageHeader({
   title,
   description,
   actions,
+  eyebrow = 'WORKSPACE',
 }: {
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
+  eyebrow?: string;
 }) {
   return (
-    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
-        <h1 className="text-[22px] font-semibold tracking-tight text-fg">{title}</h1>
+        {eyebrow ? <p className="page-eyebrow mb-2 flex items-center gap-2"><span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />{eyebrow}</p> : null}
+        <h1 className="text-[26px] font-bold leading-tight tracking-[-0.035em] text-fg sm:text-[28px]">{title}</h1>
         {description ? (
-          <p className="mt-1 max-w-[80ch] text-[13px] leading-5 text-muted">{description}</p>
+          <p className="mt-2 max-w-[70ch] text-[13px] leading-6 text-muted">{description}</p>
         ) : null}
       </div>
       {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
@@ -220,6 +224,7 @@ export function Input({
 }: InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }) {
   return (
     <input
+      aria-invalid={invalid || undefined}
       className={cn(
         'h-10 w-full rounded-lg border bg-surface px-3 text-[13px] text-fg shadow-sm outline-none transition placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/15 disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-muted',
         invalid ? 'border-danger focus:border-danger focus:ring-danger/15' : 'border-line',
@@ -292,14 +297,14 @@ export function Switch({
       disabled={disabled}
       onClick={() => onCheckedChange(!checked)}
       className={cn(
-        'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 disabled:cursor-not-allowed disabled:opacity-50',
+        'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
         checked ? 'bg-accent' : 'bg-slate-300',
       )}
     >
       <span
         className={cn(
-          'inline-block h-4 w-4 rounded-full bg-white shadow transition-transform',
-          checked ? 'translate-x-[18px]' : 'translate-x-0.5',
+          'inline-block h-5 w-5 rounded-full bg-white shadow transition-transform',
+          checked ? 'translate-x-[22px]' : 'translate-x-0.5',
         )}
       />
     </button>
@@ -328,13 +333,13 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
+    <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
       {Icon ? (
-        <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-surface-3 text-faint">
-          <Icon className="h-5 w-5" aria-hidden />
+        <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-line bg-surface-2 text-accent shadow-card">
+          <Icon className="h-6 w-6" aria-hidden />
         </span>
       ) : null}
-      <p className="text-[14px] font-medium text-fg">{title}</p>
+      <p className="text-[15px] font-semibold text-fg">{title}</p>
       {description ? (
         <p className="mt-1 max-w-md text-[12.5px] leading-5 text-muted">{description}</p>
       ) : null}
@@ -353,7 +358,7 @@ export function ErrorState({
   onRetry?: () => void;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
+    <div role="alert" className="flex flex-col items-center justify-center px-6 py-10 text-center">
       <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-danger-soft text-danger">
         <AlertCircle className="h-5 w-5" aria-hidden />
       </span>
@@ -384,14 +389,14 @@ export function StatCard({
   hint?: ReactNode;
 }) {
   return (
-    <Card className="p-4">
+    <Card className="relative overflow-hidden p-4 sm:p-5">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-[12px] text-muted">{label}</p>
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-50 text-accent">
+        <p className="text-[11.5px] font-medium text-muted">{label}</p>
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-accent/10 bg-accent-50 text-accent">
           <Icon className="h-4 w-4" aria-hidden />
         </span>
       </div>
-      <p className="nums mt-2 text-[22px] font-semibold leading-7 text-fg">{value}</p>
+      <p className="nums mt-3 text-[25px] font-semibold leading-8 tracking-tight text-fg sm:text-[29px]">{value}</p>
       {hint ? <p className="mt-1 truncate text-[11.5px] text-faint">{hint}</p> : null}
     </Card>
   );
@@ -401,8 +406,8 @@ export function StatCard({
 
 export function TableWrap({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={cn('overflow-x-auto', className)}>
-      <table className="w-full min-w-[640px] border-collapse text-left">{children}</table>
+    <div className={cn('overflow-x-auto overscroll-x-contain', className)} tabIndex={0} role="region" aria-label="可横向滚动的数据表格">
+      <table className="data-table w-full min-w-[640px] border-collapse text-left">{children}</table>
     </div>
   );
 }
@@ -410,8 +415,9 @@ export function TableWrap({ children, className }: { children: ReactNode; classN
 export function Th({ children, className }: { children?: ReactNode; className?: string }) {
   return (
     <th
+      scope="col"
       className={cn(
-        'whitespace-nowrap border-b border-line bg-surface-2 px-4 py-2.5 text-[11.5px] font-medium text-muted first:rounded-tl-lg last:rounded-tr-lg',
+        'whitespace-nowrap border-b border-line bg-surface-2 px-5 py-3 text-[11px] font-semibold tracking-wide text-muted',
         className,
       )}
     >
@@ -424,7 +430,7 @@ export function Td({ children, className }: { children?: ReactNode; className?: 
   return (
     <td
       className={cn(
-        'border-b border-line/70 px-4 py-3 text-[12.5px] text-fg last:border-b-0',
+        'border-b border-line/70 px-5 py-3.5 text-[12.5px] text-fg',
         className,
       )}
     >
@@ -449,8 +455,19 @@ export function Tabs({
   return (
     <div
       role="tablist"
+      aria-label="切换内容"
+      onKeyDown={(event) => {
+        const index = items.findIndex((item) => item.id === value);
+        const next = event.key === 'ArrowRight' ? (index + 1) % items.length
+          : event.key === 'ArrowLeft' ? (index - 1 + items.length) % items.length
+          : event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : -1;
+        if (next < 0 || !items[next]) return;
+        event.preventDefault();
+        onChange(items[next].id);
+        event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+      }}
       className={cn(
-        'inline-flex max-w-full gap-1 overflow-x-auto rounded-lg border border-line bg-surface p-1 no-scrollbar',
+        'inline-flex max-w-full gap-1 overflow-x-auto rounded-xl border border-line bg-surface-3/70 p-1 no-scrollbar',
         className,
       )}
     >
@@ -462,10 +479,11 @@ export function Tabs({
             type="button"
             role="tab"
             aria-selected={active}
+            tabIndex={active ? 0 : -1}
             onClick={() => onChange(item.id)}
             className={cn(
               'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-3 text-[12.5px] font-medium transition-colors',
-              active ? 'bg-surface-3 text-fg' : 'text-muted hover:text-fg',
+              active ? 'bg-surface text-accent shadow-sm' : 'text-muted hover:bg-surface/50 hover:text-fg',
             )}
           >
             {item.label}
@@ -482,22 +500,6 @@ export function Tabs({
 }
 
 /* ------------------------------- Overlays ------------------------------- */
-
-function useLock(open: boolean, onClose: () => void, dismissible = true) {
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && dismissible) onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [open, onClose, dismissible]);
-}
 
 function Portal({ children }: { children: ReactNode }) {
   if (typeof document === 'undefined') return null;
@@ -523,7 +525,9 @@ export function Modal({
   size?: 'sm' | 'md' | 'lg';
   dismissible?: boolean;
 }) {
-  useLock(open, () => onOpenChange(false), dismissible);
+  const dialogRef = useDialog(open, () => onOpenChange(false), dismissible);
+  const titleId = useId();
+  const descriptionId = useId();
   if (!open) return null;
   const width = size === 'sm' ? 'max-w-sm' : size === 'lg' ? 'max-w-2xl' : 'max-w-lg';
   return (
@@ -537,6 +541,10 @@ export function Modal({
         <div
           role="dialog"
           aria-modal="true"
+          aria-labelledby={titleId}
+          aria-describedby={description ? descriptionId : undefined}
+          ref={dialogRef}
+          tabIndex={-1}
           className={cn(
             'relative z-10 flex max-h-[88vh] w-full flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-pop animate-fade-up',
             width,
@@ -544,9 +552,9 @@ export function Modal({
         >
           <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
             <div className="min-w-0">
-              <h2 className="text-[15px] font-semibold text-fg">{title}</h2>
+              <h2 id={titleId} className="text-[17px] font-semibold tracking-tight text-fg">{title}</h2>
               {description ? (
-                <p className="mt-1 text-[12.5px] leading-5 text-muted">{description}</p>
+                <p id={descriptionId} className="mt-1 text-[12.5px] leading-5 text-muted">{description}</p>
               ) : null}
             </div>
             {dismissible ? (
@@ -560,7 +568,7 @@ export function Modal({
               </button>
             ) : null}
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+          <div className="dialog-body min-h-0 flex-1 overflow-y-auto px-5 py-5">{children}</div>
           {footer ? (
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface-2 px-5 py-3">
               {footer}
@@ -589,7 +597,9 @@ export function Drawer({
   footer?: ReactNode;
   width?: string;
 }) {
-  useLock(open, () => onOpenChange(false));
+  const dialogRef = useDialog(open, () => onOpenChange(false));
+  const titleId = useId();
+  const descriptionId = useId();
   if (!open) return null;
   return (
     <Portal>
@@ -602,6 +612,10 @@ export function Drawer({
         <div
           role="dialog"
           aria-modal="true"
+          aria-labelledby={titleId}
+          aria-describedby={description ? descriptionId : undefined}
+          ref={dialogRef}
+          tabIndex={-1}
           className={cn(
             'absolute inset-y-0 right-0 flex w-full flex-col border-l border-line bg-surface shadow-pop animate-slide-in-right',
             width,
@@ -609,9 +623,9 @@ export function Drawer({
         >
           <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
             <div className="min-w-0">
-              <h2 className="text-[15px] font-semibold text-fg">{title}</h2>
+              <h2 id={titleId} className="text-[17px] font-semibold tracking-tight text-fg">{title}</h2>
               {description ? (
-                <p className="mt-1 text-[12.5px] leading-5 text-muted">{description}</p>
+                <p id={descriptionId} className="mt-1 text-[12.5px] leading-5 text-muted">{description}</p>
               ) : null}
             </div>
             <button
@@ -623,7 +637,7 @@ export function Drawer({
               <X className="h-4 w-4" />
             </button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+          <div className="dialog-body min-h-0 flex-1 overflow-y-auto px-5 py-5">{children}</div>
           {footer ? (
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface-2 px-5 py-3">
               {footer}
@@ -705,7 +719,7 @@ export function CopyButton({
   return (
     <button
       type="button"
-      aria-label={label ? undefined : '复制'}
+      aria-label={iconOnly ? label ?? '复制' : undefined}
       onClick={async () => {
         const ok = await copy(text);
         if (ok) onCopied?.();

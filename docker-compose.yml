@@ -11,7 +11,8 @@
 #   因此本 compose 固定单副本；不要 `deploy.replicas: 2` 或 `docker compose up --scale`，
 #   多副本会出现：SQLite 写冲突、api_key 不一致、图片落到不同实例、投票/统计各算一半。
 #   多副本需要把状态外置（Postgres/对象存储/共享锁）——明确不在本次范围。
-#   并发不够时：先把 WORKERS 提到 CPU 核数（cluster，每 worker 独立配额），或换更强的机器。
+#   CPU不足时：WORKERS=auto 或设为可用核数；配额/出口租约始终是实例全局，不乘 worker 数。
+#   上游总并发 <= min(chat+image 配额, 存活 SOCKS 节点数 × SOCKS_MAX_INFLIGHT)。
 
 name: duckai-stack
 
@@ -41,6 +42,8 @@ services:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: "8899"
+      # 默认单进程；.env WORKERS=auto 显式使用可用核数，启动日志和 /health 可确认实际数量。
+      WORKERS: ${WORKERS:-1}
       DATA_DIR: /app/data
       OUTPUT_DIR: /app/duck-main/output
       # 依赖已烘进镜像，启动时不要再联网安装

@@ -28,7 +28,7 @@ function main() {
   }
 
   const html = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
-  const referenced = [...html.matchAll(/\/admin\/assets\/([^"'>]+)/g)].map((m) => m[1]);
+  const referenced = [...html.matchAll(/(?:\/admin)?\/assets\/([^\s"'>]+)/g)].map((m) => m[1]);
 
   const rows = fs
     .readdirSync(ASSETS)
@@ -45,12 +45,13 @@ function main() {
     .sort((a, b) => b.gzip - a.gzip);
 
   const firstScreen = rows.filter((r) => FIRST_SCREEN.some((p) => r.chunk === p || r.chunk.startsWith(p + '.')));
-  const firstScreenGzip = firstScreen.reduce((sum, r) => sum + r.gzip, 0);
+  const firstScreenGzip = firstScreen.filter((r) => r.file.endsWith('.js')).reduce((sum, r) => sum + r.gzip, 0);
+  const firstScreenCss = firstScreen.filter((r) => r.file.endsWith('.css')).reduce((sum, r) => sum + r.gzip, 0);
   const totalJs = rows.filter((r) => r.file.endsWith('.js')).reduce((s, r) => s + r.gzip, 0);
   const totalCss = rows.filter((r) => r.file.endsWith('.css')).reduce((s, r) => s + r.gzip, 0);
 
   if (process.argv.includes('--json')) {
-    console.log(JSON.stringify({ rows, firstScreenGzip, totalJs, totalCss, budget: BUDGET_KB }, null, 2));
+    console.log(JSON.stringify({ rows, firstScreenGzip, firstScreenCss, firstScreenTotal: firstScreenGzip + firstScreenCss, totalJs, totalCss, budget: BUDGET_KB }, null, 2));
     return;
   }
 
@@ -66,6 +67,8 @@ function main() {
   }
   console.log('-'.repeat(70));
   console.log('首屏 JS 合计（gzip）: ' + kb(firstScreenGzip) + `  预算 ${BUDGET_KB}KB → ` + (firstScreenGzip / 1024 <= BUDGET_KB ? '通过' : '超限'));
+  console.log('首屏 CSS 合计（gzip）:' + kb(firstScreenCss));
+  console.log('首屏 JS + CSS（gzip）:' + kb(firstScreenGzip + firstScreenCss));
   console.log('全部 JS 合计（gzip）: ' + kb(totalJs));
   console.log('全部 CSS 合计（gzip）: ' + kb(totalCss));
   console.log('index.html 引用: ' + referenced.join(', '));

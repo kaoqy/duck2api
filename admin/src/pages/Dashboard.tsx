@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Activity,
@@ -32,6 +32,7 @@ import {
   Badge,
   Button,
   Card,
+  CopyButton,
   EmptyState,
   ErrorState,
   PageHeader,
@@ -62,7 +63,7 @@ function formatAxis(t: number, windowKey: WindowKey): string {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function TrafficBars({
+const TrafficBars = memo(function TrafficBars({
   series,
   windowKey,
 }: {
@@ -107,8 +108,8 @@ function TrafficBars({
         const y = top + plotH * (1 - ratio);
         return (
           <g key={ratio}>
-            <line x1={left} x2={width - right} y1={y} y2={y} stroke="#e5e7eb" strokeWidth="1" />
-            <text x={left - 8} y={y + 3} textAnchor="end" fontSize="10" fill="#94a3b8">
+            <line x1={left} x2={width - right} y1={y} y2={y} stroke="var(--chart-line)" strokeWidth="1" strokeDasharray="3 4" />
+            <text x={left - 8} y={y + 3} textAnchor="end" fontSize="10" fill="var(--chart-muted)">
               {Math.round(maxValue * ratio)}
             </text>
           </g>
@@ -134,9 +135,9 @@ function TrafficBars({
                 y={baseY - successHeight}
                 width={barWidth}
                 height={Math.max(1, successHeight)}
-                rx={2}
-                fill="#2563eb"
-                opacity="0.82"
+                rx={3}
+                fill="var(--brand)"
+                opacity="0.85"
               />
             ) : null}
             {errors > 0 ? (
@@ -146,7 +147,7 @@ function TrafficBars({
                 width={barWidth}
                 height={Math.max(1, (errors / maxValue) * plotH)}
                 rx={2}
-                fill="#dc2626"
+                fill="#c63f46"
                 opacity="0.85"
               />
             ) : null}
@@ -164,7 +165,7 @@ function TrafficBars({
             y={height - 8}
             textAnchor="middle"
             fontSize="10"
-            fill="#94a3b8"
+            fill="var(--chart-muted)"
           >
             {formatAxis(point.t, windowKey)}
           </text>
@@ -172,7 +173,7 @@ function TrafficBars({
       })}
     </svg>
   );
-}
+});
 
 function statusTone(status: number): 'green' | 'amber' | 'red' | 'gray' {
   if (status >= 200 && status < 300) return 'green';
@@ -181,7 +182,7 @@ function statusTone(status: number): 'green' | 'amber' | 'red' | 'gray' {
   return 'gray';
 }
 
-function RequestRowItem({ row }: { row: RequestRow }) {
+const RequestRowItem = memo(function RequestRowItem({ row }: { row: RequestRow }) {
   return (
     <tr className="border-b border-line/70 last:border-b-0">
       <Td className="whitespace-nowrap text-muted">{formatTime(row.ts)}</Td>
@@ -202,7 +203,7 @@ function RequestRowItem({ row }: { row: RequestRow }) {
       </Td>
     </tr>
   );
-}
+});
 
 function QueueBar({
   label,
@@ -222,9 +223,9 @@ function QueueBar({
         <span className="flex items-center gap-1.5 text-muted">
           {label === '对话' ? (
             <MessageSquare className="h-3.5 w-3.5" aria-hidden />
-          ) : (
+          ) : label === '图片' ? (
             <ImageIcon className="h-3.5 w-3.5" aria-hidden />
-          )}
+          ) : <Server className="h-3.5 w-3.5" aria-hidden />}
           {label}
         </span>
         <span className="nums text-fg">
@@ -233,7 +234,7 @@ function QueueBar({
           {waiting > 0 ? <span className="ml-1.5 text-warn">排队 {formatNumber(waiting)}</span> : null}
         </span>
       </div>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-3">
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface-3" role="meter" aria-label={`${label}使用率`} aria-valuemin={0} aria-valuemax={max} aria-valuenow={active}>
         <div
           className={cn(
             'h-full rounded-full transition-[width]',
@@ -291,7 +292,7 @@ export default function DashboardPage() {
     refreshMs: 30_000,
   });
   const system = useAsync((signal) => api.system(signal), [], { refreshMs: 60_000 });
-  const onboarding = useAsync((signal) => api.onboarding(signal), [], { refreshMs: 60_000 });
+  const onboarding = useAsync((signal) => api.onboarding(signal), [], { refreshMs: 60_000, enabled: !onboardingHidden });
 
   useEffect(() => {
     if (stats.data) setLastUpdated(Date.now());
@@ -339,7 +340,8 @@ export default function DashboardPage() {
     <div>
       <PageHeader
         title="概览"
-        description="服务运行状态、请求趋势与最近请求。"
+        eyebrow="SERVICE OVERVIEW"
+        description="从一次请求到每一张图片，掌握网关的运行脉搏。"
         actions={
           <>
             {lastUpdated ? (
@@ -360,9 +362,18 @@ export default function DashboardPage() {
         }
       />
 
+      <div className="relative mb-5 flex flex-col justify-between gap-4 overflow-hidden rounded-2xl border border-accent/10 bg-accent-50 px-5 py-5 sm:flex-row sm:items-center sm:px-6">
+        <div className="relative z-10 flex items-center gap-3.5">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-accent/10 bg-surface/80 text-accent shadow-card"><Activity className="h-5 w-5" aria-hidden /></span>
+          <div><p className="text-[14px] font-semibold text-fg">你的 AI 网关，一目了然。</p><p className="mt-1 text-[11.5px] leading-5 text-muted">兼容 OpenAI 接口 · 对话与图片统一接入 · 数据每 30 秒更新</p></div>
+        </div>
+        <div className="relative z-10 flex items-center gap-2 self-start rounded-lg border border-accent/10 bg-surface/80 py-1.5 pl-3 pr-1.5"><span className="mono text-[11px] text-accent">{window.location.host}/v1</span><CopyButton text={`${window.location.origin}/v1`} iconOnly label="复制 API 接入地址" /></div>
+        <div className="workspace-grid pointer-events-none absolute inset-y-0 right-0 w-1/3 opacity-50" aria-hidden />
+      </div>
+
       {state && !state.done && !onboardingHidden ? (
         <Section
-          className="mb-4"
+          className="mb-5"
           title={
             <span className="flex items-center gap-2">
               <Rocket className="h-4 w-4 text-accent" aria-hidden />
@@ -372,7 +383,7 @@ export default function DashboardPage() {
               </Badge>
             </span>
           }
-          description="完成下面几步即可开始调用 API。"
+          description="按步骤完成接入，或直接查看完整引导。"
           actions={
             <button
               type="button"
@@ -384,11 +395,11 @@ export default function DashboardPage() {
             </button>
           }
         >
-          <ul className="space-y-2">
+          <ul className="grid gap-2 md:grid-cols-2">
             {state.items.map((step, index) => (
               <li
                 key={step.id}
-                className="flex items-center gap-3 rounded-lg border border-line px-3 py-2.5"
+                className="flex items-center gap-3 rounded-lg border border-line bg-surface-2/40 px-3 py-3"
               >
                 <span
                   className={cn(
@@ -436,7 +447,7 @@ export default function DashboardPage() {
 
       {data ? (
         <>
-          <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
             <StatCard
               icon={Activity}
               label={`请求总数 · ${formatWindow(windowKey)}`}
@@ -471,7 +482,7 @@ export default function DashboardPage() {
             />
           </div>
 
-          <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
+          <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-3">
             <Section
               className="xl:col-span-2"
               title="请求趋势"
@@ -497,8 +508,8 @@ export default function DashboardPage() {
               <TrafficBars series={data.series} windowKey={windowKey} />
             </Section>
 
-            <Section title="运行状态" description="队列与上游出口的实时水位">
-              <div className="space-y-4">
+            <Section title="实时容量" description="当前并发与上游出口水位">
+              <div className="space-y-5">
                 <div className="flex items-center justify-between gap-3">
                   <span className="flex items-center gap-1.5 text-[12px] text-muted">
                     <Network className="h-3.5 w-3.5" aria-hidden />
@@ -548,7 +559,7 @@ export default function DashboardPage() {
           </div>
 
           <Section
-            className="mt-4"
+            className="mt-5 overflow-hidden"
             title="最近请求"
             description="最新 8 条请求记录"
             actions={

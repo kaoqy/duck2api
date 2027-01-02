@@ -178,6 +178,29 @@ function consume(id, options = {}) {
   );
   if (!row) return { ok: false, reason: 'not_found' };
   const quota = row.quota_daily === null || row.quota_daily === undefined ? null : Number(row.quota_daily);
+  if (state.sharedQuotas) {
+    // Finite quotas need an atomic cross-worker reservation. This one UPDATE is
+    // deliberately synchronous; a batched process-local overlay can overspend
+    // the same daily quota N times. Unlimited keys keep the buffered fast path.
+    if (quota !== null) {
+      const reserved = state.sqlite.get(`UPDATE api_key
+        SET quota_used_today = CASE WHEN quota_day = ? THEN quota_used_today + 1 ELSE 1 END,
+            quota_day = ?
+        WHERE id = ? AND disabled = 0 AND (expires_at IS NULL OR expires_at > ?)
+          AND (quota_day IS NULL OR quota_day != ? OR quota_used_today < quota_daily)
+        RETURNING quota_used_today AS used`, [day, day, Number(id), now, day]);
+      if (!reserved) {
+        const latest = state.sqlite.get('SELECT quota_used_today FROM api_key WHERE id = ?', [Number(id)]);
+        return { ok: false, reason: 'quota', used: Number(latest?.quota_used_today || 0), quota, retryAfter: secondsUntilUTCMidnight(now) };
+      }
+      touch(id, now);
+      return { ok: true, used: Number(reserved.used), quota };
+    }
+    state.writer.write(`UPDATE api_key SET last_used_at = ?, request_count = request_count + 1,
+      quota_used_today = CASE WHEN quota_day = ? THEN quota_used_today + 1 ELSE 1 END, quota_day = ?
+      WHERE id = ?`, [now, day, day, Number(id)]);
+    return { ok: true, used: row.quota_day === day ? Number(row.quota_used_today || 0) + 1 : 1, quota };
+  }
   const counts = overlayFor(state.epoch, day);
   let used = counts.has(row.id)
     ? counts.get(row.id)

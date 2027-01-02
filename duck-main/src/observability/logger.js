@@ -12,25 +12,23 @@
 const config = require('../config');
 
 const LEVEL_WEIGHT = { debug: 10, info: 20, warn: 30, error: 40 };
-const BUFFER_SIZE = Math.max(100, Number(process.env.LOG_BUFFER_SIZE || 1000));
+const configuredBufferSize = Number(process.env.LOG_BUFFER_SIZE || 1000);
+const BUFFER_SIZE = Number.isFinite(configuredBufferSize)
+  ? Math.max(100, Math.ceil(configuredBufferSize))
+  : 1000;
 
 const buffer = [];
+let bufferHead = 0;
+let bufferCount = 0;
 let seq = 0;
 const MAX_FIELD_LEN = 600;
 
-function currentLevel() {
+function currentSettings() {
   try {
-    return config.value('log.level') || 'info';
+    // get() 返回当前快照；一次读取保留热更新，又避免两个点路径拆分。
+    return config.get().log || {};
   } catch (error) {
-    return 'info';
-  }
-}
-
-function jsonFormat() {
-  try {
-    return config.value('log.format') === 'json';
-  } catch (error) {
-    return String(process.env.LOG_FORMAT || '').toLowerCase() === 'json';
+    return null;
   }
 }
 
@@ -63,19 +61,25 @@ function safeFields(fields) {
 
 function emit(level, message, fields) {
   const weight = LEVEL_WEIGHT[level] || LEVEL_WEIGHT.info;
-  const threshold = LEVEL_WEIGHT[currentLevel()] || LEVEL_WEIGHT.info;
+  const settings = currentSettings();
+  const threshold = LEVEL_WEIGHT[settings && settings.level] || LEVEL_WEIGHT.info;
   const cleanFields = safeFields(fields);
   const ts = Date.now();
+  const msg = String(message);
 
   // 环形缓冲不按级别过滤（后台日志页自己过滤），但要限长
   seq += 1;
-  buffer.push({ id: seq, ts, level, msg: String(message), fields: cleanFields });
-  if (buffer.length > BUFFER_SIZE) buffer.splice(0, buffer.length - BUFFER_SIZE);
+  buffer[(bufferHead + bufferCount) % BUFFER_SIZE] = { id: seq, ts, level, msg, fields: cleanFields };
+  if (bufferCount < BUFFER_SIZE) bufferCount += 1;
+  else bufferHead = (bufferHead + 1) % BUFFER_SIZE;
 
   if (weight < threshold) return;
 
-  if (jsonFormat()) {
-    const line = JSON.stringify({ ts, level, msg: String(message), ...(cleanFields || {}) });
+  const json = settings
+    ? settings.format === 'json'
+    : String(process.env.LOG_FORMAT || '').toLowerCase() === 'json';
+  if (json) {
+    const line = JSON.stringify({ ts, level, msg, ...(cleanFields || {}) });
     // eslint-disable-next-line no-console
     console.log(line);
     return;
@@ -85,7 +89,7 @@ function emit(level, message, fields) {
         .map(([key, value]) => `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`)
         .join(' ')}`
     : '';
-  const out = `[${new Date(ts).toISOString()}] ${level.toUpperCase()} ${message}${suffix}`;
+  const out = `[${new Date(ts).toISOString()}] ${level.toUpperCase()} ${msg}${suffix}`;
   if (level === 'error' || level === 'warn') {
     // eslint-disable-next-line no-console
     console.error(out);
@@ -111,14 +115,19 @@ const logger = {
   /** 读取最近的日志（后台 /admin/api/logs 用）。since 为 epoch ms。 */
   query({ level, limit = 200, since } = {}) {
     const threshold = LEVEL_WEIGHT[level] || 0;
-    let items = buffer;
-    if (level && threshold) items = items.filter((item) => (LEVEL_WEIGHT[item.level] || 0) >= threshold);
-    if (since) items = items.filter((item) => item.ts >= since);
-    const max = Math.min(2000, Math.max(1, Number(limit) || 200));
-    return items.slice(-max);
+    const max = Math.trunc(Math.min(2000, Math.max(1, Number(limit) || 200)));
+    const items = [];
+    // 从尾部找最近的匹配项，避免先复制/过滤整个缓冲；返回顺序仍是旧到新。
+    for (let index = bufferCount - 1; index >= 0 && items.length < max; index -= 1) {
+      const item = buffer[(bufferHead + index) % BUFFER_SIZE];
+      if (level && threshold && (LEVEL_WEIGHT[item.level] || 0) < threshold) continue;
+      if (since && !(item.ts >= since)) continue;
+      items.push(item);
+    }
+    return items.reverse();
   },
   bufferSize() {
-    return buffer.length;
+    return bufferCount;
   },
 };
 

@@ -20,6 +20,8 @@
  */
 
 const { AsyncLocalStorage } = require('node:async_hooks');
+const { requestContext } = require('../queue/context');
+const { withRetry } = require('../upstream/retry');
 
 const { DuckAIError } = require('../errors');
 const { DuckAIClient } = require('../client');
@@ -49,14 +51,20 @@ const DEFAULT_SETTINGS = {
   poolSize: 4,
   maxInFlight: 1,
   queueTimeoutMs: 30000,
-  queueWaitMs: 30000,
   priorityPenalty: 20,
   priorityRecover: 5,
   cooldownMs: 30000,
   cooldownMaxMs: 300000,
   reloadMs: 30000,
-  clientPoolSize: 4,
 };
+
+/**
+ * 代理评分落库节流：内存里的 priority / failCount / cooldownUntil 仍然即时更新
+ * （选路与健康判断不受影响），DB 侧按 250ms 窗口合并写入，避免每个成功请求都做
+ * 一次同步 SQLite UPDATE。写入是累加/带时间戳守卫的，多 worker 不会互相覆盖。
+ */
+const SCORE_FLUSH_MS = 250;
+const SCORE_FLUSH_MAX = 256;
 
 const NETWORK_CODE_RE =
   /^(ECONNRESET|ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|EAI_AGAIN|EPIPE|UND_ERR_[A-Z_]+|ABORT_ERR)$/;
@@ -310,6 +318,8 @@ class UpstreamManager {
     this.logger = options.logger || null;
     this.fallbackRunner = options.fallback || null;
     this.options = options;
+    this.handlesRetries = true;
+    this.capacity = options.capacity || null;
     this.repoAdapter = options.repoAdapter || createRepoAdapter(this.repo);
     this.clientFactory =
       typeof options.clientFactory === 'function'
@@ -330,6 +340,8 @@ class UpstreamManager {
     this._applyScheduled = null;
     this._reloadTimer = null;
     this._lastDbSignature = '';
+    this._scorePending = new Map();
+    this._scoreTimer = null;
     this._degraded = [];
     this.stats = {
       requests: 0,
@@ -342,6 +354,7 @@ class UpstreamManager {
       lastError: null,
     };
     this._readSettings();
+    this._settingsSnapshot = readConfigSnapshot(this.config);
   }
 
   /* ------------------------------- 生命周期 ------------------------------- */
@@ -360,7 +373,7 @@ class UpstreamManager {
       onChange: (entry, result) => this._onProbe(entry, result),
     });
     this.monitor.start();
-    this._subscribeConfig();
+    if (!this.options.managedConfig) this._subscribeConfig();
     this._startReloadTimer();
     if (this.entries.size > 0) {
       // 初次探测有界：节点全挂也不能阻塞启动（最多 ~2 个探测超时）
@@ -403,6 +416,7 @@ class UpstreamManager {
 
   async close() {
     this._closed = true;
+    this._flushScores();
     if (this._configSubscription && typeof this.config?.onChange === 'function' && typeof this.config?.offChange === 'function') {
       try {
         this.config.offChange(this._configSubscription);
@@ -423,6 +437,7 @@ class UpstreamManager {
       }
     }
     this.entries.clear();
+    this.capacity?.resources([]);
     this._waiters = [];
     this._log('info', '[proxy] upstream manager closed');
   }
@@ -453,17 +468,16 @@ class UpstreamManager {
       // 每个 socks 出口的并发上限（与 croxy 会话池大小解耦）：多节点高并发的核心旋钮
       maxInFlight: Math.max(1, Number(readConfig(config, 'proxy.maxInFlight', DEFAULT_SETTINGS.maxInFlight))),
       queueTimeoutMs: Number(readConfig(config, 'queue.timeoutMs', DEFAULT_SETTINGS.queueTimeoutMs)),
-      queueWaitMs: Math.max(1000, Number(readConfig(config, 'proxy.queueWaitMs', DEFAULT_SETTINGS.queueWaitMs))),
       priorityPenalty: Math.max(1, Number(readConfig(config, 'proxy.priorityPenalty', DEFAULT_SETTINGS.priorityPenalty))),
       priorityRecover: Math.max(1, Number(readConfig(config, 'proxy.priorityRecover', DEFAULT_SETTINGS.priorityRecover))),
       cooldownMs: Math.max(1000, Number(readConfig(config, 'proxy.cooldownMs', DEFAULT_SETTINGS.cooldownMs))),
       cooldownMaxMs: Math.max(1000, Number(readConfig(config, 'proxy.cooldownMaxMs', DEFAULT_SETTINGS.cooldownMaxMs))),
-      reloadMs: Math.max(5000, Number(readConfig(config, 'proxy.reloadMs', DEFAULT_SETTINGS.reloadMs))),
-      clientPoolSize: Math.max(1, Number(readConfig(config, 'proxy.clientPoolSize', DEFAULT_SETTINGS.clientPoolSize))),
+      reloadMs: DEFAULT_SETTINGS.reloadMs,
       envNodes,
       captchaSolver: snapshot.captchaSolver,
       debug: snapshot.debug,
     };
+    this._settingsSnapshot = snapshot;
     return this.settings;
   }
 
@@ -549,6 +563,7 @@ class UpstreamManager {
       }
     }
     this.entries = next;
+    this._publishResources();
     if (selectionChanged) this.selector.reset();
     this._lastDbSignature = this._dbSignature(dbRows);
     return next;
@@ -631,7 +646,7 @@ class UpstreamManager {
     try {
       entry.agent = createSocksAgent(node, {
         connectTimeoutMs: this.settings.connectTimeoutMs,
-        connections: this.settings.poolSize,
+        connections: this.settings.maxInFlight,
       });
     } catch (error) {
       entry.broken = error.message;
@@ -721,9 +736,24 @@ class UpstreamManager {
   /** 热生效：重读配置 + 重载节点 + 重建调度器/健康参数。返回摘要。 */
   applyConfig() {
     const before = { mode: this.mode, nodes: this.entries.size, strategy: this.settings.strategy };
+    const previous = this.settings;
     this._readSettings();
     this._load();
     this.selector.setStrategy(this.settings.strategy);
+    for (const entry of this.entries.values()) {
+      for (const client of entry.clients) {
+        if (previous.captchaSolver !== this.settings.captchaSolver) client.setCaptchaSolver?.(this.settings.captchaSolver);
+      }
+      if (previous.maxInFlight !== this.settings.maxInFlight || previous.connectTimeoutMs !== this.settings.connectTimeoutMs) {
+        const oldAgent = entry.agent;
+        try {
+          entry.agent = createSocksAgent(entry.node, { connectTimeoutMs: this.settings.connectTimeoutMs, connections: this.settings.maxInFlight });
+          for (const client of entry.clients) client._dispatcher = entry.agent;
+          // Gracefully close, never destroy sockets of already active streams.
+          oldAgent?.close?.().catch?.(() => {});
+        } catch (error) { this._log('warn', '[proxy] transport reconfigure failed', { error: error.message }); }
+      }
+    }
     if (this.monitor) {
       this.monitor
         .setFailThreshold(this.settings.failThreshold)
@@ -751,6 +781,22 @@ class UpstreamManager {
   _aliveEntries() {
     return [...this.entries.values()].filter(entryIsAlive);
   }
+
+  _resource(entry) {
+    return {
+      key: `socks:${entry.key}`, alive: entryIsAlive(entry), weight: entry.weight,
+      priority: entry.priority, cooldownUntil: entry.cooldownUntil, health: { latency_ms: entry.health?.latency_ms },
+    };
+  }
+
+  _publishResources() {
+    if (!this.capacity) return;
+    const entries = Array.from(this.entries.values(), (entry) => this._resource(entry));
+    if (this._fallbackSafe()) entries.push({ key: '__fallback__', alive: true, weight: 1 });
+    this.capacity.resources(entries);
+  }
+
+  _publishEntry(entry) { this.capacity?.updateResource(this._resource(entry)); }
 
   _refreshMode() {
     const next = this._aliveEntries().length > 0 && this.settings.enabled ? 'socks' : 'croxy';
@@ -803,6 +849,57 @@ class UpstreamManager {
 
   /* ------------------------------- 健康/记账 ------------------------------- */
 
+  /** 合并节点评分更新；达到阈值立刻落库，否则 250ms 窗口后批量落库。 */
+  _queueScore(id, patch) {
+    const numericId = Number(id);
+    if (!Number.isInteger(numericId) || numericId <= 0) return;
+    const pending = this._scorePending.get(numericId);
+    if (pending) {
+      for (const [key, value] of Object.entries(patch)) {
+        if (key === 'success_count_delta') {
+          pending.success_count_delta = (pending.success_count_delta || 0) + (Number(value) || 0);
+        } else if (key === 'event_at') {
+          pending.event_at = Math.max(pending.event_at || 0, Number(value) || 0);
+        } else {
+          pending[key] = value;
+        }
+      }
+    } else {
+      this._scorePending.set(numericId, { ...patch });
+    }
+    if (this._scorePending.size >= SCORE_FLUSH_MAX) {
+      this._flushScores();
+      return;
+    }
+    if (!this._scoreTimer) {
+      this._scoreTimer = setTimeout(() => {
+        this._scoreTimer = null;
+        this._flushScores();
+      }, SCORE_FLUSH_MS);
+      this._scoreTimer.unref?.();
+    }
+  }
+
+  /** 同步落库（关闭/优雅退出时调用，保证不丢已累计的评分）。 */
+  _flushScores() {
+    if (this._scoreTimer) {
+      clearTimeout(this._scoreTimer);
+      this._scoreTimer = null;
+    }
+    if (this._scorePending.size === 0) return 0;
+    const pending = this._scorePending;
+    this._scorePending = new Map();
+    let flushed = 0;
+    for (const [id, patch] of pending) {
+      try {
+        if (this.repoAdapter.updateScore(id, patch)) flushed += 1;
+      } catch (error) {
+        /* 评分落库失败只影响重启后的展示，不影响本次请求 */
+      }
+    }
+    return flushed;
+  }
+
   _onProbe(entry, result) {
     const now = Date.now();
     if (entry.health.ok) {
@@ -815,10 +912,12 @@ class UpstreamManager {
         fail_count: 0,
         cooldown_until: 0,
         last_success_at: now,
+        event_at: now,
       });
     }
     this.repoAdapter.setHealth(entry.id, entry.health);
     this.stats.removed = this._removedCount();
+    this._publishEntry(entry);
     this._refreshMode();
     return result;
   }
@@ -843,14 +942,16 @@ class UpstreamManager {
     entry.successCount += 1;
     entry.lastSuccessAt = now;
     applyRequestSuccess(entry);
-    this.repoAdapter.updateScore(entry.id, {
+    this._queueScore(entry.id, {
       priority: entry.priority,
       fail_count: 0,
-      success_count: entry.successCount,
+      success_count_delta: 1,
       last_success_at: now,
       cooldown_until: 0,
+      event_at: now,
     });
     this.stats.successes += 1;
+    this._publishEntry(entry);
     this._refreshMode();
   }
 
@@ -875,9 +976,11 @@ class UpstreamManager {
       fail_count: entry.failCount,
       last_failure_at: now,
       cooldown_until: entry.cooldownUntil,
+      event_at: now,
     });
     this.stats.nodeFailures += 1;
     this.stats.lastError = { code: error.code || null, message: errorString(error), at: now };
+    this._publishEntry(entry);
     this._refreshMode();
   }
 
@@ -930,15 +1033,15 @@ class UpstreamManager {
       });
     }
     if (!Array.isArray(entry.clients)) entry.clients = [];
-    const limit = Math.max(1, Math.min(this.settings.maxInFlight, this.settings.clientPoolSize));
+    const limit = this.settings.maxInFlight;
     if (entry.clients.length < limit) {
       const client = this._newClient(entry);
       entry.clients.push(client);
       if (!entry.client) entry.client = client;
       return client;
     }
-    const index = Math.abs(Number(entry.clientCursor) || 0) % entry.clients.length;
-    entry.clientCursor = (index + 1) % entry.clients.length;
+    const index = Math.abs(Number(entry.clientCursor) || 0) % limit;
+    entry.clientCursor = (index + 1) % limit;
     return entry.clients[index];
   }
 
@@ -962,6 +1065,8 @@ class UpstreamManager {
 
   /** v1 记账用：当前请求实际使用的 socks 节点 id（croxy 模式返回 null）。 */
   activeProxyId() {
+    const context = requestContext();
+    if (context) return context.proxyId;
     const store = this._als.getStore();
     if (store && store.proxyId !== undefined) return store.proxyId;
     if (this.mode !== 'socks') return null;
@@ -995,13 +1100,18 @@ class UpstreamManager {
   async _execute(operation) {
     const { lane, params, invoke, fallback } = operation;
     const signal = params && params.signal;
-    this._readSettings();
-    this.selector.setStrategy(this.settings.strategy);
+    if (readConfigSnapshot(this.config) !== this._settingsSnapshot) {
+      this._readSettings();
+      this.selector.setStrategy(this.settings.strategy);
+    }
     this.stats.requests += 1;
 
-    if (this.mode === 'croxy') return this._callFallback(lane, fallback);
-
     const { wrapped, state } = this._wrapCallbacks(params);
+    wrapped.maxRetries = 0;
+    const firstLease = requestContext()?.firstLease;
+    if ((!firstLease && this.mode === 'croxy') || firstLease?.mode === 'croxy') {
+      return this._callFallback(lane, (runner) => invoke(runner, wrapped), { signal, state });
+    }
     const maxRetries = Math.max(0, this.settings.retryMax);
     const counted = new Set();
     let attempt = 0;
@@ -1010,8 +1120,9 @@ class UpstreamManager {
 
     for (;;) {
       if (signal && signal.aborted) throw lastError || abortError();
-      const anyAlive = this._selectableEntries({ allowCooling: true, exclude: counted });
-      if (anyAlive.length === 0) {
+      const reserved = requestContext()?.firstLease?.mode === 'socks';
+      const anyAlive = reserved ? null : this._selectableEntries({ allowCooling: true, exclude: counted });
+      if (!reserved && anyAlive.length === 0) {
         if (!lastError) {
           lastError = new DuckAIError('没有可用的 socks 出口（全部冷却或已移除）', {
             code: 'ERR_POOL_EMPTY',
@@ -1021,12 +1132,14 @@ class UpstreamManager {
         break;
       }
       let entry;
+      let handle;
       try {
-        entry = await this._acquireSlot({
+        handle = await this._leaseSlot({
           signal,
-          timeoutMs: this.settings.queueWaitMs,
+          timeoutMs: this._remainingQueueMs(),
           exclude: counted,
         });
+        entry = handle.entry;
       } catch (error) {
         lastError = error;
         break;
@@ -1039,6 +1152,8 @@ class UpstreamManager {
       // v1 记账在 await 之后才调 activeProxyId()，此时 ALS 上下文已结束：
       // 记录"最后实际尝试的出口"，成功/失败都要记（并发下是最近使用的出口）。
       this._lastProxyId = entry.id === null || entry.id === undefined ? null : entry.id;
+      const context = requestContext();
+      if (context) { context.proxyId = this._lastProxyId; context.upstreamAcquired = true; }
       const startedAt = Date.now();
       try {
         const client = this._clientFor(entry);
@@ -1072,15 +1187,17 @@ class UpstreamManager {
           delayMs: delay,
           error: errorString(error),
         });
+        // Backoff must not retain an otherwise idle upstream lease.
+        handle.release();
         await sleep(delay, signal);
       } finally {
-        entry.inFlight = Math.max(0, entry.inFlight - 1);
-        this._notifySlot();
+        handle.release();
       }
     }
 
     this._refreshMode();
     this.stats.failures += 1;
+    if (lastError?.code === 'ERR_POOL_BUSY' || lastError?.code === 'ERR_QUEUE_TIMEOUT') throw this._queueError(lastError);
     // 池已空（或本次失败是出口/网络/上游暂时故障）→ 回退 croxy，避免整体 502
     const nodeLevel = lastError ? isRetryableUpstream(lastError) : true;
     if (!state.flushed && nodeLevel && this._fallbackSafe()) {
@@ -1090,7 +1207,7 @@ class UpstreamManager {
         lastNode: lastEntry && lastEntry.key,
         error: errorString(lastError),
       });
-      return this._callFallback(lane, fallback);
+      return this._callFallback(lane, (runner) => invoke(runner, wrapped), { signal, state, max: 0 });
     }
     if (!lastError) {
       throw new DuckAIError('没有可用的上游会话（socks 池为空且无 croxy 回退）', {
@@ -1101,19 +1218,112 @@ class UpstreamManager {
     throw lastError;
   }
 
-  async _callFallback(lane, fallback) {
+  async _callFallback(lane, fallback, options = {}) {
     const runner = this._fallback();
+    const context = requestContext();
+    if (context) context.proxyId = null;
     this.stats.fallbacks += 1;
     this._lastProxyId = null;
-    try {
-      return await fallback(runner);
-    } catch (error) {
-      this._log('error', '[proxy] croxy fallback failed', { lane, error: errorString(error) });
-      throw error;
+    if (context?.firstLease?.mode === 'socks') {
+      context.firstLease.release();
+      context.firstLease = null;
     }
+    return withRetry(async () => {
+      let handle;
+      try {
+        if (context?.firstLease?.mode === 'croxy') {
+          handle = context.firstLease;
+          context.firstLease = null;
+        } else if (this.capacity) {
+          handle = await this.capacity.acquire({ candidates: ['__fallback__'], signal: options.signal || context?.signal, timeoutMs: this._remainingQueueMs() });
+        }
+        if (context) context.upstreamAcquired = true;
+        return await fallback(runner);
+      } catch (error) {
+        if (error.code === 'ERR_POOL_BUSY' || error.code === 'ERR_QUEUE_TIMEOUT') throw this._queueError(error);
+        if (options.state?.flushed) error.flushed = true;
+        throw error;
+      } finally { handle?.release(); }
+    }, {
+      max: options.max ?? this.settings.retryMax, baseMs: this.settings.retryBaseMs, maxMs: this.settings.retryMaxMs,
+      signal: options.signal || context?.signal, label: 'croxy',
+      shouldRetry: (error) => !options.state?.flushed && !error.flushed && error.code !== 'ERR_QUEUE_TIMEOUT' && isRetryableUpstream(error),
+    });
+  }
+
+  _remainingQueueMs() {
+    const context = requestContext();
+    // The original admission budget covers the first upstream slot, not later
+    // user-requested images or retries after a successful upstream acquisition.
+    if (context?.remainingMs && !context.upstreamAcquired) return Math.max(1, context.remainingMs());
+    return this.settings.queueTimeoutMs;
+  }
+
+  _queueError(error) {
+    if (requestContext() && (error.code === 'ERR_POOL_BUSY' || error.code === 'ERR_QUEUE_TIMEOUT')) {
+      error.code = 'ERR_QUEUE_TIMEOUT';
+      error.status = 429;
+      error.retryAfter = Math.max(1, error.retryAfter || 1);
+    }
+    return error;
+  }
+
+  async _leaseSlot(options) {
+    const reservedContext = requestContext();
+    if (!options._reserving && reservedContext?.firstLease?.mode === 'socks') {
+      const handle = reservedContext.firstLease;
+      reservedContext.firstLease = null;
+      return handle;
+    }
+    if (!this.capacity) {
+      const entry = await this._acquireSlot(options);
+      let released = false;
+      return { entry, release: () => {
+        if (released) return;
+        released = true;
+        entry.inFlight = Math.max(0, entry.inFlight - 1);
+        this._notifySlot();
+      } };
+    }
+    const context = requestContext();
+    if (context?.remainingMs && !context.upstreamAcquired && context.remainingMs() <= 0) {
+      throw this._queueError(new DuckAIError('queue timeout before upstream acquisition', { code: 'ERR_POOL_BUSY', status: 429 }));
+    }
+    const candidates = [];
+    for (const entry of this.entries.values()) {
+      if (entryIsAlive(entry) && !options.exclude?.has(entry.key)) candidates.push(`socks:${entry.key}`);
+    }
+    const handle = await this.capacity.acquire({ ...options, candidates });
+    const entry = this.entries.get(handle.key.slice('socks:'.length));
+    if (!entry || entry.retired) {
+      handle.release();
+      throw new DuckAIError('proxy changed during acquisition', { code: 'ERR_POOL_EMPTY', status: 502 });
+    }
+    entry.inFlight += 1;
+    let released = false;
+    return { entry, release: () => {
+      if (released) return;
+      released = true;
+      entry.inFlight = Math.max(0, entry.inFlight - 1);
+      handle.release();
+    } };
   }
 
   /* ------------------------------- 对外接口 ------------------------------- */
+
+  /** Reserve the first real exit before the route commits HTTP/SSE headers. */
+  async reserveFirst({ signal, timeoutMs }) {
+    const context = requestContext();
+    if (!context) return;
+    if (!(timeoutMs > 0)) throw this._queueError(new DuckAIError('queue timeout', { code: 'ERR_POOL_BUSY', status: 429 }));
+    try {
+      if (this.mode === 'socks') {
+        context.firstLease = { ...(await this._leaseSlot({ signal, timeoutMs, _reserving: true })), mode: 'socks' };
+      } else if (this.capacity) {
+        context.firstLease = { ...(await this.capacity.acquire({ candidates: ['__fallback__'], signal, timeoutMs })), mode: 'croxy' };
+      }
+    } catch (error) { throw this._queueError(error); }
+  }
 
   chat(params = {}) {
     const options = params || {};
@@ -1190,15 +1400,15 @@ class UpstreamManager {
       }
       return { mode: 'croxy', proxyId: null, client: runner, session: null, release() {} };
     }
-    const entry = await this._acquireSlot({ signal, timeoutMs, lane });
+    const handle = await this._leaseSlot({ signal, timeoutMs, lane });
+    const entry = handle.entry;
     let released = false;
     let client;
     try {
       client = this._clientFor(entry);
     } catch (error) {
       // _acquireSlot 已预占槽位；客户端创建失败时必须归还，否则该节点会被永久占满
-      entry.inFlight = Math.max(0, entry.inFlight - 1);
-      this._notifySlot();
+      handle.release();
       throw error;
     }
     return {
@@ -1213,8 +1423,7 @@ class UpstreamManager {
       release: () => {
         if (released) return;
         released = true;
-        entry.inFlight = Math.max(0, entry.inFlight - 1);
-        this._notifySlot();
+        handle.release();
       },
     };
   }
@@ -1237,7 +1446,7 @@ class UpstreamManager {
       // 不是永久禁用）；仍有非冷却出口只是满载时，继续等槽位。
       if (ready.length === 0) {
         const cooling = this._selectableEntries({ allowCooling: true, exclude });
-        if (cooling.length > 0) {
+        if (cooling.length > 0 && cooling[0].inFlight < this.settings.maxInFlight) {
           cooling[0].inFlight += 1;
           return cooling[0];
         }

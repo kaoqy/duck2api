@@ -46,6 +46,7 @@ const NON_RETRIABLE_CODES = new Set([
 
 function isRetriable(error, options = {}) {
   if (!error) return false;
+  if (error.flushed || error.code === 'ERR_QUEUE_TIMEOUT') return false;
   if (options.streamingCommitted) return false; // 已经 flush 出去的流式响应禁止重试
   if (error.code && NON_RETRIABLE_CODES.has(error.code)) return false;
   if (error.code && RETRIABLE_CODES.has(error.code)) return true;

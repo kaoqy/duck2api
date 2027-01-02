@@ -6,28 +6,29 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        bg: '#f5f7fa',
+        bg: '#f5f7f8',
         surface: '#ffffff',
-        'surface-2': '#f8fafc',
-        'surface-3': '#f1f5f9',
-        overlay: 'rgba(15, 23, 42, 0.45)',
-        line: '#e5e7eb',
-        'line-strong': '#cbd5e1',
-        fg: '#0f172a',
-        muted: '#64748b',
-        faint: '#94a3b8',
+        'surface-2': '#f8fafb',
+        'surface-3': '#edf2f4',
+        overlay: 'rgba(11, 27, 36, 0.5)',
+        line: '#e2e9ed',
+        'line-strong': '#c7d5dc',
+        fg: '#172b36',
+        muted: '#5f7480',
+        faint: '#7b8e99',
+        ink: '#112832',
         accent: {
-          DEFAULT: '#2563eb',
-          50: '#eff6ff',
-          100: '#dbeafe',
-          200: '#bfdbfe',
-          300: '#93c5fd',
+          DEFAULT: '#087f75',
+          50: '#edf9f5',
+          100: '#d5f2e9',
+          200: '#a9e6d6',
+          300: '#72d5bd',
           fg: '#ffffff',
         },
-        success: { DEFAULT: '#16a34a', soft: '#ecfdf5' },
-        danger: { DEFAULT: '#dc2626', soft: '#fef2f2' },
-        warn: { DEFAULT: '#d97706', soft: '#fffbeb' },
-        info: { DEFAULT: '#0284c7', soft: '#f0f9ff' },
+        success: { DEFAULT: '#14815c', soft: '#edf9f1' },
+        danger: { DEFAULT: '#c63f46', soft: '#fff2f2' },
+        warn: { DEFAULT: '#a96812', soft: '#fff8e9' },
+        info: { DEFAULT: '#26749a', soft: '#eef7fc' },
       },
       fontFamily: {
         sans: [
@@ -51,8 +52,8 @@ module.exports = {
         ],
       },
       borderRadius: {
-        xl: '12px',
-        '2xl': '16px',
+        xl: '14px',
+        '2xl': '20px',
       },
       fontWeight: {
         normal: '400',
@@ -61,9 +62,9 @@ module.exports = {
         bold: '700',
       },
       boxShadow: {
-        card: '0 1px 2px 0 rgba(16, 24, 40, 0.04)',
-        pop: '0 16px 40px -12px rgba(16, 24, 40, 0.25)',
-        focus: '0 0 0 3px rgba(37, 99, 235, 0.18)',
+        card: '0 2px 6px -3px rgba(17, 40, 50, 0.08), 0 0 0 1px rgba(255, 255, 255, 0.4) inset',
+        pop: '0 24px 64px -16px rgba(11, 27, 36, 0.28)',
+        focus: '0 0 0 3px rgba(8, 127, 117, 0.16)',
       },
       keyframes: {
         'fade-in': {

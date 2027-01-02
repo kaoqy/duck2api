@@ -23,6 +23,20 @@ function createSystemRouters(deps) {
   let captchaCache = { at: 0, ok: false, error: null };
   let captchaProbing = null;
 
+  function concurrency() {
+    const cfg = config.get();
+    const resources = deps.capacity?.resourceSnapshot;
+    const chat = Number(config.value('chat.maxConcurrency'));
+    const image = Number(config.value('image.maxConcurrency'));
+    return {
+      scope: 'instance', workers: cfg.workers || 1, workersRequested: process.env.WORKERS || '1',
+      chat, image, queueMax: config.value('queue.maxGlobal'), perKeyQueueMax: config.value('queue.maxPerKey'),
+      maxPerProxy: config.value('proxy.maxInFlight'), aliveProxies: resources?.aliveSocks ?? null,
+      upstreamCapacity: resources?.totalCapacity ?? null, upstreamActive: resources?.active ?? null,
+      coordinated: !healthState.coordinatorUnavailable,
+    };
+  }
+
   async function probeCaptcha() {
     const now = Date.now();
     if (now - captchaCache.at < 5000) return captchaCache;
@@ -102,6 +116,7 @@ function createSystemRouters(deps) {
       timeouts: snapshot.timeouts,
       breaker: breaker.snapshot(),
       worker: { pid: process.pid, workers: config.get().workers || 1 },
+      concurrency: concurrency(),
     });
   });
 
@@ -126,12 +141,14 @@ function createSystemRouters(deps) {
       checks.upstream = { ...checks.upstream, ok: true, detail: `${checks.upstream.detail} (relaxed by READY_REQUIRE_UPSTREAM=0)` };
     }
     const ready = checks.db.ok && checks.upstream.ok && checks.captcha.ok;
-    const ready2 = ready && !healthState.draining;
+    checks.coordinator = { ok: !healthState.coordinatorUnavailable, detail: healthState.coordinatorUnavailable ? 'disconnected' : 'ok' };
+    const ready2 = ready && !healthState.draining && checks.coordinator.ok;
     const payload = {
       ok: ready2,
       status: ready2 ? 'ready' : 'not_ready',
       draining: !!healthState.draining,
       checks,
+      concurrency: concurrency(),
       uptime: process.uptime(),
       ts: Date.now(),
     };
@@ -147,6 +164,8 @@ function createSystemRouters(deps) {
       return res.send(metrics.prometheus());
     }
     const snapshot = scheduler.snapshot();
+    metrics.gauge('inflight', null, snapshot.global.active);
+    metrics.gauge('queue_depth', null, snapshot.queueDepth);
     const mem = process.memoryUsage();
     res.json({
       ts: Date.now(),
@@ -163,6 +182,7 @@ function createSystemRouters(deps) {
       pool: pool && pool.info ? { entries: (pool.info.entries || []).length } : null,
       proxies: proxyManager && proxyManager.snapshot ? safeProxySnapshot(proxyManager) : null,
       metrics: metrics.snapshot(),
+      concurrency: concurrency(),
     });
   });
 

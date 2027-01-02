@@ -197,7 +197,7 @@ test('后台接口：配置中心 / 系统页 / 自检 / 内置密钥 / 引导',
     assert.equal(single.status, 200);
     assert.deepEqual(single.body.reset, ['queue.maxGlobal']);
     const after = await json(`${base}/health`, { headers: { authorization: `Bearer ${LEGACY_KEY}` } });
-    assert.equal(after.body.queue.max, 200, '重置后应回默认值');
+    assert.equal(after.body.queue.max, require('../duck-main/src/config').SETTING_BY_KEY.get('queue.maxGlobal').default, '重置后应回默认值');
 
     const all = await json(`${base}/admin/api/settings/reset`, {
       method: 'POST',

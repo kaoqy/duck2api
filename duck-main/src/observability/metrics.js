@@ -20,8 +20,35 @@ const HISTOGRAM_BUCKETS = {
 
 function labelKey(labels) {
   if (!labels) return '';
-  const keys = Object.keys(labels).sort();
-  return keys.map((key) => `${key}=${labels[key]}`).join(',');
+  const keys = Object.keys(labels);
+  if (keys.length === 0) return '';
+  if (keys.length === 1) return `${keys[0]}=${labels[keys[0]]}`;
+  if (keys.length === 2) {
+    const first = keys[0] < keys[1] ? keys[0] : keys[1];
+    const second = first === keys[0] ? keys[1] : keys[0];
+    return `${first}=${labels[first]},${second}=${labels[second]}`;
+  }
+  keys.sort();
+  let key = `${keys[0]}=${labels[keys[0]]}`;
+  for (let index = 1; index < keys.length; index += 1) key += `,${keys[index]}=${labels[keys[index]]}`;
+  return key;
+}
+
+function pickPercentile(buckets, counts, count, max, percentile) {
+  if (count === 0) return null;
+  const target = Math.ceil((percentile / 100) * count);
+  let cumulative = 0;
+  let previous = 0;
+  for (let index = 0; index < buckets.length; index += 1) {
+    cumulative += counts[index];
+    if (cumulative >= target) {
+      const bucketSize = buckets[index] - previous;
+      const inBucket = counts[index] === 0 ? 0 : (target - (cumulative - counts[index])) / counts[index];
+      return Math.round(previous + bucketSize * Math.max(0, Math.min(1, inBucket)));
+    }
+    previous = buckets[index];
+  }
+  return Math.round(max);
 }
 
 function labelText(labels) {
@@ -96,23 +123,10 @@ class Histogram {
 
   percentile(labels, percentile) {
     const entry = this.series.get(labelKey(labels));
-    if (!entry || entry.count === 0) return null;
-    const target = Math.ceil((percentile / 100) * entry.count);
-    let cumulative = 0;
-    let previous = 0;
-    for (let index = 0; index < this.buckets.length; index += 1) {
-      cumulative += entry.counts[index];
-      if (cumulative >= target) {
-        const bucketSize = this.buckets[index] - previous;
-        const inBucket = entry.counts[index] === 0 ? 0 : (target - (cumulative - entry.counts[index])) / entry.counts[index];
-        return Math.round(previous + bucketSize * Math.max(0, Math.min(1, inBucket)));
-      }
-      previous = this.buckets[index];
-    }
-    return Math.round(entry.max);
+    return entry ? pickPercentile(this.buckets, entry.counts, entry.count, entry.max, percentile) : null;
   }
 
-  aggregate(percentile) {
+  _aggregate() {
     let count = 0;
     let sum = 0;
     const counts = new Array(this.buckets.length).fill(0);
@@ -123,29 +137,23 @@ class Histogram {
       max = Math.max(max, entry.max);
       for (let index = 0; index < counts.length; index += 1) counts[index] += entry.counts[index];
     }
+    return { count, sum, counts, max };
+  }
+
+  aggregatePercentile(percentile) {
+    const { count, counts, max } = this._aggregate();
+    return pickPercentile(this.buckets, counts, count, max, percentile);
+  }
+
+  aggregate() {
+    const { count, sum, counts, max } = this._aggregate();
     if (count === 0) return { count: 0, avg: null, p50: null, p95: null, p99: null, max: null };
-    const pick = (pct) => {
-      const target = Math.ceil((pct / 100) * count);
-      let cumulative = 0;
-      let previous = 0;
-      for (let index = 0; index < counts.length; index += 1) {
-        cumulative += counts[index];
-        if (cumulative >= target) {
-          const bucketSize = this.buckets[index] - previous;
-          const inBucket =
-            counts[index] === 0 ? 0 : (target - (cumulative - counts[index])) / counts[index];
-          return Math.round(previous + bucketSize * Math.max(0, Math.min(1, inBucket)));
-        }
-        previous = this.buckets[index];
-      }
-      return Math.round(max);
-    };
     return {
       count,
       avg: Math.round(sum / count),
-      p50: pick(50),
-      p95: pick(95),
-      p99: pick(99),
+      p50: pickPercentile(this.buckets, counts, count, max, 50),
+      p95: pickPercentile(this.buckets, counts, count, max, 95),
+      p99: pickPercentile(this.buckets, counts, count, max, 99),
       max: Math.round(max),
     };
   }
@@ -163,7 +171,12 @@ class Gauge {
   }
 
   set(labels, value) {
-    this.values.set(labelKey(labels), { labels, value });
+    const key = labelKey(labels);
+    const entry = this.values.get(key);
+    if (entry) {
+      entry.labels = labels;
+      entry.value = value;
+    } else this.values.set(key, { labels, value });
   }
 
   get(labels) {
@@ -223,7 +236,7 @@ const metrics = {
   percentile(name, percentile, labels) {
     const histogram = histograms[name];
     if (!histogram) return null;
-    return labels ? histogram.percentile(labels, percentile) : histogram.aggregate(percentile).p95;
+    return labels ? histogram.percentile(labels, percentile) : histogram.aggregatePercentile(percentile);
   },
   aggregate(name) {
     const histogram = histograms[name];

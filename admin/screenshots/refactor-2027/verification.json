@@ -1,0 +1,129 @@
+{
+  "checks": [
+    {
+      "label": "setup already verified in initial run",
+      "ok": true
+    },
+    {
+      "label": "common metadata is authoritative",
+      "ok": true
+    },
+    {
+      "label": "settings PATCH batch persisted edit",
+      "ok": true
+    },
+    {
+      "label": "single setting reset endpoint restores value",
+      "ok": true
+    },
+    {
+      "label": "cleanup preview is non-destructive",
+      "ok": true
+    },
+    {
+      "label": "cleanup confirmation applies deletion",
+      "ok": true
+    },
+    {
+      "label": "system diagnostic export downloads JSON",
+      "ok": true
+    },
+    {
+      "label": "public gallery loads without auth requirement",
+      "ok": true
+    },
+    {
+      "label": "public lightbox closes on Escape",
+      "ok": true
+    },
+    {
+      "label": "no horizontal overflow /admin",
+      "ok": true
+    },
+    {
+      "label": "no horizontal overflow /admin/settings",
+      "ok": true
+    },
+    {
+      "label": "no horizontal overflow /admin/keys",
+      "ok": true
+    },
+    {
+      "label": "no horizontal overflow /admin/gallery",
+      "ok": true
+    },
+    {
+      "label": "no horizontal overflow /",
+      "ok": true
+    },
+    {
+      "label": "mobile drawer closes on Escape",
+      "ok": true
+    },
+    {
+      "label": "login flow enters console",
+      "ok": true
+    },
+    {
+      "label": "no browser page errors",
+      "ok": true
+    },
+    {
+      "label": "mobile drawer unlocks after desktop resize",
+      "ok": true
+    },
+    {
+      "label": "validation reveals hidden invalid setting",
+      "ok": true
+    },
+    {
+      "label": "storage fields lock during save",
+      "ok": true
+    },
+    {
+      "label": "system self-check renders diagnostic results",
+      "ok": true
+    },
+    {
+      "label": "system retention sweep confirmation works",
+      "ok": true
+    },
+    {
+      "label": "24h filter is visible within seven-day retention",
+      "ok": true
+    },
+    {
+      "label": "guest public gallery images decode successfully",
+      "ok": true
+    },
+    {
+      "label": "no horizontal overflow /admin/proxies",
+      "ok": true
+    },
+    {
+      "label": "no horizontal overflow /admin/logs",
+      "ok": true
+    },
+    {
+      "label": "no horizontal overflow /admin/system",
+      "ok": true
+    },
+    {
+      "label": "targeted regression has no page errors",
+      "ok": true
+    },
+    {
+      "label": "original setting test value remains available",
+      "ok": true
+    },
+    {
+      "label": "final backend metadata70 settings/18 common, retired keys absent",
+      "ok": true
+    },
+    {
+      "label": "publicUrls=false does not open lightbox or request protected images",
+      "ok": true
+    }
+  ],
+  "errors": []
+}

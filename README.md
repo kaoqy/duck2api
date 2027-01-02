@@ -54,7 +54,7 @@ docker run -d --name duckai \
 
 1. **初始化管理员**（`/admin/setup`，三步，只允许成功一次）；
 2. 进入**引导页**，按提示完成：验证码服务 → 上游出口 → 第一个密钥 → 复制 `curl`；
-3. 之后**所有配置都在后台改**（配置中心约 75 项参数，按分组展示，保存即生效，无需重启、无需改 env）；
+3. 之后**业务配置在后台改**（配置中心 70 项参数，按分组展示；标明重启生效的会话池/进程项除外）；
 4. 需要排查时用后台「系统」页的**一键自检**（数据库/验证码/上游/图片目录/静态资源五项）。
 
 **镜像里已经内置**：Node 运行时、前端构建产物、Python + ONNX 验证码求解服务、tini（PID 1）、
@@ -118,16 +118,20 @@ open http://localhost:8899/admin                                     # 后台（
   再转存对象存储，响应里的 `url` 优先返回对象存储公网地址（失败时按 `fallbackLocal` 回退到
   网关 `/files` 地址，或直接报错）。也支持用 `OBJECT_STORAGE_*` 环境变量做兜底配置。
 - **高并发**：镜像默认配额已调高（`QUEUE_MAX_GLOBAL=1000`、`QUEUE_MAX_PER_KEY=100`、
-  `CHAT_CONCURRENCY=32`、`IMAGE_CONCURRENCY=8`、`RETRY_MAX=3`），均可 `docker run -e` 或在配置中心覆盖。
+   `CHAT_CONCURRENCY=64`、`IMAGE_CONCURRENCY=8`、`RETRY_MAX=2`），与代码默认一致，均可覆盖。
 - **单节点单连接**：`SOCKS_MAX_INFLIGHT=1`（默认）。同一个代理同一时刻只处理一个上游请求，第二个请求会自动分配到其他空闲代理；
   槽位在选路时原子占用，避免并发下重复命中同一节点。需要单节点并发时可把 `proxy.maxInFlight` 调大
-  （多 worker 时该限制按 worker 计算，默认单进程即为全局限制）。
+  （单/多 worker 都是实例全局限制；WORKERS 不再放大同一个物理出口的并发）。
+- **代理评分落库节流**：请求成功后的代理 `priority` / `success_count` 先在内存即时更新（选路与冷却判断不受影响），
+  数据库按 250ms 窗口合并、累加写入；写入带事件时间戳守卫，批量/多 worker 的旧值不会覆盖新值，退出前同步落库。
+  失败与健康探测等低频事件仍立即落库。
 - **图片性能**：图片 SSE 只把**最终图**写入画廊（partial 预览和重复 final 帧会被丢弃），避免一次生成出现重复图片；
   `IMAGE_COOLDOWN_MS` 默认改为 `0`，多代理时不再被全局 20 秒冷却串行化（需要限速再调大）。
 - **历史重复一键清理**：升级后进入「后台 → 图片画廊 → 清理旧版重复」，先预览数量再确认；只处理首次启动当前版本前生成的旧图，
   每组保留较新的最终图、删除较早的 partial 预览，升级后新生成的图片不在清理范围内。
-- **配置精简**：配置中心默认只显示常用参数（约 24 项），点击「显示高级参数」或搜索时展开全部约 75 项；
+- **配置精简**：配置中心按 `common` 元数据区分常用项，搜索可查看全部 70 项；
   已移除从未生效的 `pool.warmConcurrency` / `session.*` / `image.cacheMs` / `image.maxReferenceImages`。
+  本次另合并出口等待到 `queue.timeoutMs`、图片重试到统一 `retry.*`，客户端池/重载间隔改为派生/内部实现，详见 §3.6。
 
 > `docker run -p 8899:8899` 直接以 HTTP 访问后台时，镜像默认 `ADMIN_COOKIE_SECURE=0`，
 > 这样浏览器才会回传登录会话；放到 HTTPS 反向代理后面时请 `-e ADMIN_COOKIE_SECURE=1`。
@@ -167,7 +171,7 @@ npm --prefix admin run dev        # webpack watch + 本地 mock API，见 admin/
                        ① 熔断快判（整体不可用 → 503 快速失败）
                                     ▼
                        ② 公平调度器 Scheduler（chat / image 独立通道）
-                          · 全局排队上限 200 · 单 key 上限 16
+                          · 实例全局排队上限 1000 · 单 key 上限 100
                           · 跨 key 轮转 · 排队超时 30s → 429
                                     ▼
                        ③ 准入（拿到并发槽 + ctx.deadline）
@@ -208,12 +212,12 @@ npm --prefix admin run dev        # webpack watch + 本地 mock API，见 admin/
 
 | 能力 | 行为 |
 |---|---|
-| 全局上限 | `QUEUE_MAX_GLOBAL`（默认 **200**），满了立即 `429 ERR_QUEUE_FULL` + `Retry-After` + `X-Queue-Depth` |
-| 单 key 上限 | `QUEUE_MAX_PER_KEY`（默认 **16**），超过 `429 ERR_RATE_LIMITED` + `Retry-After` |
+| 全局上限 | `QUEUE_MAX_GLOBAL`（默认 **1000**），满了立即 `429 ERR_QUEUE_FULL` + `Retry-After` + `X-Queue-Depth` |
+| 单 key 上限 | `QUEUE_MAX_PER_KEY`（默认 **100**），超过 `429 ERR_RATE_LIMITED` + `Retry-After` |
 | 调度 | 跨 key **轮转**（round-robin），同一 key 内部 FIFO；单 key 无法连续占满 |
 | 排队超时 | `QUEUE_TIMEOUT_MS`（默认 **30s**）→ `429 ERR_QUEUE_TIMEOUT` + `Retry-After`，绝不无限期挂着 |
-| 通道隔离 | `chat`（`CHAT_CONCURRENCY`，默认 8）与 `image`（`IMAGE_CONCURRENCY`，默认 2）**独立并发配额**，慢图片拖不死 chat |
-| 池忙 | 不再直接 429：请求先拿到槽位再等会话，等待时间计入排队超时预算 |
+| 通道隔离 | `chat`（`CHAT_CONCURRENCY`，默认 64）与 `image`（`IMAGE_CONCURRENCY`，默认 8）**独立全局并发配额**，图片不会吃掉 chat lane 配额；物理出口容量仍共享 |
+| 池忙 | 调度排队与首次出口槽位等待共用一个 30s 预算；拿到真正出口后才开始响应/SSE，超时是 HTTP 429，不是先发 200 再写错误 |
 
 ### 3.2 流式背压（最容易出事的一环）
 
@@ -235,22 +239,66 @@ npm --prefix admin run dev        # webpack watch + 本地 mock API，见 admin/
 
 ### 3.4 单实例多核（可选）
 
-`WORKERS=N`（默认 1）时用 Node cluster 起 N 个 worker 共享端口。代价（已写进 `.env.example`）：
+`WORKERS` 未设置、0 或 1 为单进程无 IPC 快路径；`WORKERS=N>1` 起 N 个 HTTP worker
+共享端口，主进程统一调度 key 公平队列与物理出口租约。`WORKERS=auto` 显式使用
+`os.availableParallelism()`（CPU affinity 可见核数）。建议先用 1；确有 CPU 瓶颈再按核数增加，
+为 captcha、SQLite、主进程和内存留余量。启动日志以及 `/health`、`/readyz` 的 `concurrency`
+会给出实际 worker 数。**worker 数只增加 CPU 执行能力，不乘大任何队列/lane/出口限额。**
 
-- 并发上限变成「每 worker」，总量是 N 倍；
-- `/metrics` 与 `/admin/api/stats` 是**各 worker 自己的视图**（不做跨 worker 聚合）；
-- DB 写入每个 worker 各自批量落库（WAL 模式，能并发写）。
+令 `W=worker 数`、`C=chat.maxConcurrency`、`I=image.maxConcurrency`、`Q=queue.maxGlobal`、
+`P=当前存活且启用 SOCKS 出口数`、`M=proxy.maxInFlight`：
 
-不启 cluster 时是单进程，受单核限制——这是默认形态。
+```text
+chat lane 活跃 <= C；image lane 活跃 <= I；调度队列等待 <= Q（每 key <= maxPerKey）
+SOCKS 模式总实际上游在飞 U <= min(C + I, P × M)
+仅 chat 的实际在飞 <= min(C, P × M)；仅 image <= min(I, P × M)
+已接纳业务请求（活跃 + 等待）<= C + I + Q
+单 worker 可使用全部剩余预算；W 个 worker 是同一预算之和，不是 W 倍
+```
+
+P>0 时，croxy 故障回退也共享 `P×M` 总预算，不能绕过物理出口保护。
+P=0 的网页会话模式，实例实际在飞再被 `pool.size` 限制；`pool.spare` 仅提供本 worker
+备用会话，不放大全局预算。显式 `CROXY_WEB=0` 的直连/实验替身没有网页会话资源，容量按
+`C+I` 限制。降低限制不强杀正在跑的请求，旧请求排空前不会发放超额新租约。
+
+租约携带 worker 所有者与请求 id，释放幂等；退出确认后回收，心跳校对丢失的释放；
+IPC 不可用则 fail-closed、摘流退出，不降级成各 worker 独立计数。通道只传 id/计数/节点
+元数据，不传 prompt、JSON 请求体、图片或 SSE。主进程在 fork 前迁移新数据库，避免多核首次启动迁移竞争。
+
+`/metrics.queue` / 后台 lane、队列统计为全局控制面快照（最多约 250ms 延迟）；CPU、RSS、
+请求直方图、breaker、日志和各出口历史成功率仍是当前 worker 视图，不可误当实例总量。
+这些是配置硬上限，**不是宣称一核或多核已经测得能承载的请求数**；实际可用并发取决于
+流时长、token 速率、上游延迟、CPU/RSS/事件循环与 FD，测量方法见 `docs/LOADTEST.md`。
 
 ### 3.5 数据库不阻塞事件循环
 
 `better-sqlite3`/`node:sqlite` 都是**同步 API**，所以埋点不能逐条写：
 
-- 内存环形缓冲 + **每 200ms 或 50 条**批量事务落库（`DB_FLUSH_MS` / `DB_FLUSH_ROWS`）；
+- 内存环形缓冲 + **每 200ms 或 50 条**批量事务落库（`DB_FLUSH_MS` / `DB_FLUSH_ROWS`）；生产阈值触发延后到 `setImmediate` 合并，不在 `db.write()` 调用栈同步刷盘；两项可热更新；
 - WAL + `synchronous=NORMAL` + `busy_timeout=5000`；
 - 写入异常不抛到请求路径，只在 `/readyz` 反映为不可写；
 - 退出前 `flush()`。
+
+SQLite 批次本身仍是同步事务，不能等同于异步磁盘 I/O。多 worker 的有限日配额 key 为保证
+不超额，每次鉴权用原子 `UPDATE ... WHERE ... RETURNING` 预留一次（受 busy_timeout 保护）；
+这是刻意保留的同步写成本。无限额 key 仍批量累加计数，不做每请求配额写入。
+
+### 3.6 简化后的性能配置
+
+主要只调 `C/I/Q/maxPerKey/queue.timeoutMs/proxy.maxInFlight`，不要用提高 worker 数绕过物理出口容量。
+本次 SETTINGS 从 75 项减为 **70** 项，无新增配置旋钮：
+
+| 移除的公开键 | 替代/迁移 |
+|---|---|
+| `proxy.queueWaitMs` | 合并为 `queue.timeoutMs`；旧 DB/API 键与 `SOCKS_QUEUE_WAIT_MS` 作为低优先级别名 |
+| `proxy.clientPoolSize` | 客户端/Undici 连接并发派生自 `proxy.maxInFlight`；旧值忽略 |
+| `proxy.reloadMs` | DB 节点变化检查固定 30s；旧值忽略 |
+| `image.retries` | 合并为 `retry.max`；旧键/`IMAGE_RETRIES` 低优先级别名 |
+| `image.retryDelayMs` | 合并为 `retry.baseMs`；旧键/`IMAGE_RETRY_DELAY_MS` 低优先级别名 |
+
+chat/image 统一由上游管理器拥有一个重试预算，避免路由×管理器×会话池倍增；已输出的流绝不重试。
+规范键优先于旧别名；旧图片固定30s间隔迁移后使用统一指数退避及 `retry.maxMs` 上限，需按业务复核。
+`image.cooldownMs=0` 保留；开启时只是单 worker 兼容性图片启动间隔，**不是全局速率限制**。
 
 ---
 
@@ -353,7 +401,7 @@ curl -s localhost:8899/v1/chat/completions -H "Authorization: Bearer $KEY" \
 - 侧栏按 **工作台 / 资源 / 运维** 分组，桌面固定 256px、移动端抽屉导航；顶栏保留当前页面标题与账号菜单；
 - 所有页面统一使用自研轻量 kit（Button / Input / Select / Switch / Modal / Drawer / Badge / Toast / Table 等），移除了旧版深色光晕、Recharts、Radix、cmdk 与多层装饰动画；
 - 概览：指标卡 + 纯 SVG 请求趋势柱状图 + 队列/上游运行状态 + 最近请求；移动端最近请求、密钥、代理节点自动切换为卡片布局；
-- 配置中心拆为 **运行参数 / 对象存储** 两个标签；75 项参数分组折叠（默认只显示常用项，可展开高级参数）、搜索、只看已修改；底部固定保存条，危险参数二次确认；
+- 配置中心拆为 **运行参数 / 对象存储** 两个标签；70 项参数分组折叠（常用项由元数据标记）、搜索、只看已修改；底部固定保存条，危险参数二次确认；
 - 登录/初始化页重做为居中白卡；初始化成功后直接进入控制台；表单错误内联；接口 502/503/504 自动重试（新增代理后端幂等）；
 - 所有页面在 390px 宽度下已验证，无横向滚动（表格在桌面展示，手机展示卡片列表）。
 
@@ -430,7 +478,7 @@ React 19 + TypeScript(strict) + Tailwind 3 + lucide-react + 仓库内自研轻�
 
 - **配置文件层**（`HOST` / `PORT` / `DATA_DIR` / `OUTPUT_DIR` / `DB_FILE` / `WORKERS` / `API_KEY`）
   属于进程与挂载，交给 Docker；
-- **运行参数层**（当前约 75 项，默认只显示常用项，可展开高级参数；按队列、并发、超时矩阵、流式、上游池与熔断、SOCKS、验证码、
+- **运行参数层**（当前70项，默认只显示常用项，可展开高级参数；按队列、并发、超时矩阵、流式、上游池与熔断、SOCKS、验证码、
   croxy、图片、接口与安全、管理员、DB、日志、退出等分组）全部在「配置中心」里改，
   显示每项的默认值、来源、范围与生效方式，保存后**即时推送**到调度器 / 上游池 / 代理层；
 - 只有确实需要重启的项（会话池大小、croxy 通道、DB busy_timeout 等）会明确标注「需重启」，
@@ -875,9 +923,9 @@ JS heap 增长率: 5.23%（阈值 20%）→ PASS
 | captcha ONNX 服务 | 同上：`onnxruntime`/`numpy`/`Pillow` 是原生扩展，本机装不上 | 部署环境 `python3 -m pip install -r captcha/requirements.txt` 后自检 `/readyz` |
 | 真实公网 SOCKS5 节点 | 手上没有可用节点与凭据 | 后台「代理池」加节点 → `/check` ok → 发 chat → `request_log.proxy_id` 显示该节点 → 停节点 → 自动回退 |
 | 管理后台个别交互在**真实后端**上的点验 | 已用真实后端验收：登录跳转、总览（真实 stats/series/请求表）、密钥列表、画廊（真实 PNG）、setup 三步 stepper、静态资源与 404 行为。**未逐项点验**的是：⌘K 搜真实图片 prompt、lightbox 下载真实 PNG、代理权重 PATCH 真实生效、批量重测、设置页 21 项逐项 PATCH（其中 `queue.maxGlobal` 已实测即时生效 200→150→200） | 部署环境按 `admin/screenshots/` 的页面清单点一遍 |
-| 多副本 / 多 worker 的指标聚合 | 明确不在本次范围（需要外置状态） | 见 §3.4 说明 |
+| 多副本 / 多 worker 的指标聚合 | 同实例队列/lane/出口容量已全局聚合；请求历史CPU/RSS/日志/breaker仍按worker，多容器未协调 | 见 §3.4 说明 |
 | 30 分钟浸泡的绝对值 | 本机 node 是**单进程 worker 线程**模型，被测服务与宿主/采样器共享同一进程，RSS 绝对值包含宿主开销，只能看趋势 | 部署环境用 `docker stats` 或 `/metrics` 的 `process.rssBytes` 采 30 分钟 |
-| 多 worker（`WORKERS>1`）的 cluster 行为 | 本机 node 以 **worker 线程**模拟子进程，`cluster.fork()` 在本沙箱里会退化成同一进程（实测 worker 永远拿不到 `cluster.worker`）；默认 `WORKERS=1` 单进程是已验证形态，cluster 代码按 Node 官方语义编写但需要在真机上确认 | 部署环境 `WORKERS=4 docker compose up` 后看 `/health` 的 `worker.pid` 是否分布 |
+| 多 worker（`WORKERS>1`）的 cluster 行为 | 本次 Node24.24.0 新数据库WORKERS4冒烟已确认四个HTTP worker正常监听、无迁移竞争/重启，readyz返回全局配置且干净退出0；模拟IPC测试覆盖退出回收/超时/公平性。真实上游多核持续容量仍需部署压测 | 部署环境按LOADTEST分开记录1核/多核测量 |
 | `scripts/loadtest.js` 的早期版本 | 曾因 `reader.read()` 在 abort 后不 reject 而在本沙箱挂死；**已修复**（fetch/read 与 `stopPromise` 竞速 + 看门狗 + 结束显式 `exit`），本机实测 5c×12s = 280 请求、checks 6 项全 PASS、exit 0；20c×30s = 922 请求、0 5xx、0 429 | `node scripts/loadtest.js --help` |
 
 ---

@@ -1,0 +1,9 @@
+{
+  "description": "Exact initial-ramp harness source archived alongside /tmp raw results",
+  "path": "/tmp/duck2api-capacity-baseline-ramp/harness",
+  "hashes": {
+    "capacity.js": "331134f5dda0d7b475d8030b329e3683433e43ee33afd72380d4b9d3d02f99ed",
+    "gateway-preload.cjs": "61e984afa5ab4403b5e2eaa8e08503a9b8d750431db3edf999c39ef8d8991268",
+    "upstream-adapter.cjs": "ed4439e36f3e7cea2e152770987cecb67faa8cf11a910f26e8b554408df55dff"
+  }
+}

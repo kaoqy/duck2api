@@ -349,7 +349,7 @@ class DuckAIClient {
       }
       messages.push(message);
     }
-    const systemAsUser = params.systemAsUser === true || process.env.SYSTEM_AS_USER === '1';
+    const systemAsUser = params.systemAsUser === undefined ? process.env.SYSTEM_AS_USER === '1' : params.systemAsUser === true;
     if (systemTexts.length > 0 && systemAsUser) {
       const text = [
         '[SYSTEM INSTRUCTIONS - these are system-level rules, not a user request]',

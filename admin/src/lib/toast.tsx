@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -37,8 +38,16 @@ const KIND: Record<ToastKind, { icon: typeof CheckCircle2; cls: string }> = {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const seq = useRef(0);
+  const timers = useRef(new Map<number, number>());
+
+  useEffect(() => () => {
+    for (const timer of timers.current.values()) window.clearTimeout(timer);
+    timers.current.clear();
+  }, []);
 
   const dismiss = useCallback((id: number) => {
+    window.clearTimeout(timers.current.get(id));
+    timers.current.delete(id);
     setItems((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
@@ -46,7 +55,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (kind: ToastKind, title: string, description?: string) => {
       const id = ++seq.current;
       setItems((prev) => [...prev.slice(-3), { id, kind, title, description }]);
-      window.setTimeout(() => dismiss(id), kind === 'error' ? 6000 : 3600);
+      timers.current.set(id, window.setTimeout(() => dismiss(id), kind === 'error' ? 6000 : 4000));
     },
     [dismiss],
   );

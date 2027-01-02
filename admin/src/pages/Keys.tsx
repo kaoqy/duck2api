@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   KeyRound,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -10,7 +11,7 @@ import {
 import { Link } from 'react-router-dom';
 import { api, errorMessage, type AdminKey } from '@/lib/api';
 import { formatDateTime, formatNumber, formatRelative } from '@/lib/format';
-import { useAsync, useDebouncedValue } from '@/lib/hooks';
+import { useAsync, useDebouncedValue, useMediaQuery } from '@/lib/hooks';
 import { useToast } from '@/lib/toast';
 import { LegacyKeyCard } from '@/components/LegacyKeyCard';
 import {
@@ -52,31 +53,56 @@ const STATE_BADGE: Record<KeyState, { label: string; tone: 'green' | 'gray' | 'a
 
 function quotaText(key: AdminKey): string {
   const used = formatNumber(key.quota_used_today ?? 0);
-  if (!key.quota_daily) return `今日 ${used} / 不限`;
-  return `今日 ${used} / ${formatNumber(key.quota_daily)}`;
+  if (!key.quota_daily) return `${used} / 不限额`;
+  return `${used} / ${formatNumber(key.quota_daily)}`;
+}
+
+function QuotaUsage({ item }: { item: AdminKey }) {
+  const ratio = item.quota_daily ? Math.min(100, Math.max(0, ((item.quota_used_today ?? 0) / item.quota_daily) * 100)) : 0;
+  return (
+    <div className="w-full max-w-[180px]">
+      <p className="nums whitespace-nowrap text-[12px] text-fg">{quotaText(item)}</p>
+      {item.quota_daily ? (
+        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-3" aria-hidden>
+          <div
+            className={`h-full rounded-full ${ratio >= 100 ? 'bg-danger' : ratio >= 80 ? 'bg-warn' : 'bg-accent'}`}
+            style={{ width: `${ratio}%` }}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function localDateTime(timestamp: number | null): string {
+  if (!timestamp) return '';
+  const date = new Date(timestamp);
+  return new Date(timestamp - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
 function KeyCard({
   item,
   busy,
   onToggle,
+  onEdit,
   onResetQuota,
   onDelete,
 }: {
   item: AdminKey;
   busy: boolean;
   onToggle: (enabled: boolean) => void;
+  onEdit: () => void;
   onResetQuota: () => void;
   onDelete: () => void;
 }) {
   const state = stateOf(item);
   const badge = STATE_BADGE[state];
   return (
-    <Card className="p-4">
+    <Card className="flex h-full flex-col p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="truncate text-[13.5px] font-medium text-fg">{item.name}</p>
+            <p className="break-words text-[14px] font-semibold text-fg">{item.name}</p>
             <Badge tone={badge.tone}>{badge.label}</Badge>
           </div>
           <p className="mt-0.5 text-[11px] text-faint">创建于 {formatDateTime(item.created_at)}</p>
@@ -89,24 +115,31 @@ function KeyCard({
         />
       </div>
 
-      <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-[11.5px]">
+      <div className="mb-4 mt-4 grid grid-cols-2 gap-x-4 gap-y-4 rounded-xl bg-surface-2 px-3.5 py-3 text-[11.5px]">
         <div>
           <p className="text-faint">密钥前缀</p>
           <p className="mono mt-0.5 truncate text-fg">{item.prefix}…</p>
         </div>
         <div>
           <p className="text-faint">今日用量</p>
-          <p className="mt-0.5 text-fg">{quotaText(item)}</p>
+          <div className="mt-1"><QuotaUsage item={item} /></div>
         </div>
-        <div className="col-span-2">
+        <div>
           <p className="text-faint">最近使用</p>
           <p className="mt-0.5 text-fg">
             {item.last_used_at ? formatRelative(item.last_used_at) : '从未使用'}
           </p>
         </div>
+        <div>
+          <p className="text-faint">过期时间</p>
+          <p className="mt-0.5 text-fg">{item.expires_at ? formatDateTime(item.expires_at) : '永久有效'}</p>
+        </div>
       </div>
 
-      <div className="mt-3 flex items-center justify-end gap-1 border-t border-line pt-2">
+      <div className="mt-auto flex flex-wrap items-center justify-end gap-1 border-t border-line pt-3">
+        <Button size="sm" variant="ghost" disabled={busy} onClick={onEdit} icon={<Pencil className="h-3.5 w-3.5" />}>
+          编辑
+        </Button>
         {item.quota_daily ? (
           <Button
             size="sm"
@@ -139,28 +172,38 @@ export default function KeysPage() {
   const [query, setQuery] = useState('');
   const debounced = useDebouncedValue(query, 250);
   const [filter, setFilter] = useState<Filter>('all');
+  const useCards = useMediaQuery('(max-width: 1023px)');
   const [createOpen, setCreateOpen] = useState(false);
+  const [editing, setEditing] = useState<AdminKey | null>(null);
   const [createdKey, setCreatedKey] = useState<{ name: string; plaintext: string } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<AdminKey | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
 
   const keys = useAsync(
     (signal) => api.keys(debounced.trim() || undefined, signal),
     [debounced],
   );
 
-  const items = keys.data?.items ?? [];
-  const counts = {
-    all: items.length,
-    active: items.filter((item) => stateOf(item) === 'active').length,
-    disabled: items.filter((item) => stateOf(item) !== 'active').length,
+  const { items, counts, visible } = useMemo(() => {
+    const all = keys.data?.items ?? [];
+    const active = all.filter((item) => stateOf(item) === 'active').length;
+    return {
+      items: all,
+      counts: { all: all.length, active, disabled: all.length - active },
+      visible: all.filter((item) => filter === 'all' || (filter === 'active' ? stateOf(item) === 'active' : stateOf(item) !== 'active')),
+    };
+  }, [keys.data, filter]);
+
+  const create = () => {
+    setEditing(null);
+    setCreateOpen(true);
   };
-  const visible = items.filter((item) => {
-    if (filter === 'active') return stateOf(item) === 'active';
-    if (filter === 'disabled') return stateOf(item) !== 'active';
-    return true;
-  });
+
+  const edit = (item: AdminKey) => {
+    setEditing(item);
+    setCreateOpen(true);
+  };
 
   const applyKey = (item: AdminKey) => {
     keys.setData((prev) =>
@@ -168,8 +211,18 @@ export default function KeysPage() {
     );
   };
 
+  const setKeyBusy = (id: string, busy: boolean) => {
+    setBusyIds((current) => {
+      const next = new Set(current);
+      if (busy) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
   const toggle = async (item: AdminKey, enabled: boolean) => {
-    setBusyId(item.id);
+    if (busyIds.has(item.id)) return;
+    setKeyBusy(item.id, true);
     try {
       const res = await api.updateKey(item.id, { disabled: !enabled });
       applyKey(res.item);
@@ -177,12 +230,13 @@ export default function KeysPage() {
     } catch (err) {
       toast.error('操作失败', errorMessage(err));
     } finally {
-      setBusyId(null);
+      setKeyBusy(item.id, false);
     }
   };
 
   const resetQuota = async (item: AdminKey) => {
-    setBusyId(item.id);
+    if (busyIds.has(item.id)) return;
+    setKeyBusy(item.id, true);
     try {
       const res = await api.resetQuota(item.id);
       applyKey(res.item);
@@ -190,12 +244,12 @@ export default function KeysPage() {
     } catch (err) {
       toast.error('重置失败', errorMessage(err));
     } finally {
-      setBusyId(null);
+      setKeyBusy(item.id, false);
     }
   };
 
   const remove = async () => {
-    if (!pendingDelete) return;
+    if (!pendingDelete || deleting) return;
     setDeleting(true);
     try {
       await api.deleteKey(pendingDelete.id);
@@ -228,7 +282,7 @@ export default function KeysPage() {
             <Button
               size="sm"
               variant="primary"
-              onClick={() => setCreateOpen(true)}
+              onClick={create}
               icon={<Plus className="h-3.5 w-3.5" />}
             >
               创建密钥
@@ -239,8 +293,13 @@ export default function KeysPage() {
 
       <LegacyKeyCard />
 
-      <Section bodyClassName="p-0">
-        <div className="flex flex-col gap-3 border-b border-line p-4 sm:flex-row sm:items-center sm:justify-between">
+      <Section
+        title="已签发密钥"
+        description="按调用方隔离访问权限，用量与配额在此统一管理。"
+        actions={keys.data ? <Badge tone="green">{formatNumber(counts.active)} 个启用中</Badge> : undefined}
+        bodyClassName="p-0"
+      >
+        <div className="flex flex-col gap-3 border-b border-line bg-surface-2/40 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <Tabs
             items={[
               { id: 'all', label: '全部', count: counts.all },
@@ -273,7 +332,7 @@ export default function KeysPage() {
             description={
               query || filter !== 'all'
                 ? '换个关键词或筛选条件试试。'
-                : '创建第一个密钥后，就可以用它调用 /v1 接口。密钥明文只显示一次。'
+                : '为第一个调用方创建密钥后，即可调用 /v1 接口。明文仅在创建时显示一次。'
             }
             action={
               query || filter !== 'all' ? (
@@ -291,7 +350,7 @@ export default function KeysPage() {
                 <Button
                   size="sm"
                   variant="primary"
-                  onClick={() => setCreateOpen(true)}
+                  onClick={create}
                   icon={<Plus className="h-3.5 w-3.5" />}
                 >
                   创建密钥
@@ -300,20 +359,22 @@ export default function KeysPage() {
             }
           />
         ) : (
-          <>
-            <div className="space-y-3 p-4 md:hidden">
+          useCards ? (
+            <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:p-5">
               {visible.map((item) => (
                 <KeyCard
                   key={item.id}
-                  item={item}
-                  busy={busyId === item.id}
+                   item={item}
+                   busy={busyIds.has(item.id)}
                   onToggle={(enabled) => void toggle(item, enabled)}
+                  onEdit={() => edit(item)}
                   onResetQuota={() => void resetQuota(item)}
                   onDelete={() => setPendingDelete(item)}
                 />
               ))}
             </div>
-            <div className="hidden md:block">
+          ) : (
+            <div>
               <TableWrap>
                 <thead>
                   <tr>
@@ -329,9 +390,9 @@ export default function KeysPage() {
                   {visible.map((item) => {
                     const state = stateOf(item);
                     const badge = STATE_BADGE[state];
-                    const busy = busyId === item.id;
+                    const busy = busyIds.has(item.id);
                     return (
-                      <tr key={item.id} className="border-b border-line/70 last:border-b-0">
+                      <tr key={item.id} className="border-b border-line/70 transition-colors last:border-b-0 hover:bg-surface-2/60">
                         <Td>
                           <p className="font-medium text-fg">{item.name}</p>
                           <p className="mt-0.5 text-[11px] text-faint">
@@ -339,9 +400,9 @@ export default function KeysPage() {
                           </p>
                         </Td>
                         <Td>
-                          <span className="mono text-[12px] text-muted">{item.prefix}…</span>
+                          <span className="mono rounded-md border border-line bg-surface-2 px-2 py-1 text-[12px] text-muted">{item.prefix}…</span>
                         </Td>
-                        <Td className="nums whitespace-nowrap text-muted">{quotaText(item)}</Td>
+                        <Td><QuotaUsage item={item} /></Td>
                         <Td className="hidden whitespace-nowrap text-muted md:table-cell">
                           {item.last_used_at ? formatRelative(item.last_used_at) : '从未使用'}
                         </Td>
@@ -355,9 +416,22 @@ export default function KeysPage() {
                             />
                             <Badge tone={badge.tone}>{badge.label}</Badge>
                           </div>
+                          <p className="mt-1.5 whitespace-nowrap text-[11px] text-faint">
+                            {item.expires_at ? `${formatDateTime(item.expires_at)} 到期` : '永久有效'}
+                          </p>
                         </Td>
                         <Td>
                           <div className="flex items-center justify-end gap-1">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={busy}
+                              onClick={() => edit(item)}
+                              icon={<Pencil className="h-3.5 w-3.5" />}
+                              aria-label={`编辑密钥 ${item.name}`}
+                            >
+                              编辑
+                            </Button>
                             {item.quota_daily ? (
                               <Button
                                 size="sm"
@@ -387,44 +461,57 @@ export default function KeysPage() {
                 </tbody>
               </TableWrap>
             </div>
-          </>
+          )
         )}
+        {keys.data ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3 text-[11.5px] text-faint">
+            <span>显示 {formatNumber(visible.length)} / {formatNumber(items.length)} 个{query.trim() ? '匹配' : ''}密钥</span>
+            <span>停用即时生效 · 配额按自然日重置</span>
+          </div>
+        ) : null}
+        {keys.status === 'error' && keys.data ? (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-2 border-t border-warn/20 bg-warn-soft px-5 py-3 text-[12px] text-warn">
+            <span>刷新失败，当前显示上次成功加载的密钥。</span>
+            <Button size="sm" variant="ghost" onClick={keys.reload}>重试</Button>
+          </div>
+        ) : null}
       </Section>
 
       <Section
-        className="mt-4"
+        className="mt-6"
         title="调用接口"
         description="使用密钥调用以下 OpenAI 兼容接口，将 sk- 开头的密钥放在 Authorization: Bearer 头中。"
       >
-        <div className="space-y-2 text-[12.5px]">
+        <div className="grid gap-3 text-[12.5px] xl:grid-cols-2">
           {[
             ['GET', '/v1/models', '查询可用模型'],
             ['POST', '/v1/chat/completions', '对话（支持流式）'],
             ['POST', '/v1/images/generations', '图片生成'],
             ['POST', '/v1/images/edits', '图片编辑'],
           ].map(([method, path, desc]) => (
-            <div key={path} className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2">
+            <div key={path} className="flex flex-wrap items-center gap-2.5 rounded-xl border border-line bg-surface-2/50 px-3.5 py-3">
               <Badge tone={method === 'GET' ? 'blue' : 'gray'}>{method}</Badge>
               <span className="mono text-[12px] text-fg">{path}</span>
-              <span className="text-muted">{desc}</span>
+              <span className="ml-auto text-[11.5px] text-muted">{desc}</span>
             </div>
           ))}
         </div>
-        <div className="mt-3 flex items-center justify-between gap-3">
-          <p className="text-[11.5px] text-faint">
+        <div className="mt-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <p className="break-all text-[11.5px] leading-5 text-faint">
             例：<span className="mono">curl -H &quot;Authorization: Bearer sk-...&quot; /v1/models</span>
           </p>
-          <Link to="/admin/onboarding" className="text-[12px] text-muted hover:text-fg">
+          <Link to="/admin/onboarding" className="shrink-0 text-[12px] font-medium text-accent hover:underline">
             查看完整调用示例
           </Link>
         </div>
       </Section>
 
-      <CreateKeyModal
+      <KeyModal
         open={createOpen}
         onOpenChange={setCreateOpen}
-        onCreated={(payload) => {
-          setCreatedKey(payload);
+        editing={editing}
+        onSaved={(item, plaintext) => {
+          if (plaintext) setCreatedKey({ name: item.name, plaintext });
           keys.reload();
         }}
       />
@@ -449,14 +536,16 @@ export default function KeysPage() {
   );
 }
 
-function CreateKeyModal({
+function KeyModal({
   open,
   onOpenChange,
-  onCreated,
+  editing,
+  onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreated: (payload: { name: string; plaintext: string }) => void;
+  editing: AdminKey | null;
+  onSaved: (item: AdminKey, plaintext?: string) => void;
 }) {
   const toast = useToast();
   const [name, setName] = useState('');
@@ -466,6 +555,15 @@ function CreateKeyModal({
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!open) return;
+    setName(editing?.name ?? '');
+    setQuota(editing?.quota_daily ? String(editing.quota_daily) : '');
+    setExpires(localDateTime(editing?.expires_at ?? null));
+    setSubmitted(false);
+    setServerError(null);
+  }, [open, editing]);
+
   const reset = () => {
     setName('');
     setQuota('');
@@ -474,31 +572,42 @@ function CreateKeyModal({
     setServerError(null);
   };
 
-  const nameError = submitted && !name.trim() ? '请输入密钥名称' : null;
-  const quotaError =
-    submitted && quota.trim() !== '' && (!/^\d+$/.test(quota.trim()) || Number(quota) <= 0)
+  const nameIssue = !name.trim() ? '请输入密钥名称' : null;
+  const quotaIssue =
+    quota.trim() !== '' && (!/^\d+$/.test(quota.trim()) || !Number.isSafeInteger(Number(quota)) || Number(quota) <= 0)
       ? '配额需为正整数'
       : null;
-  const expiresError =
-    submitted && expires.trim() !== '' && Number.isNaN(new Date(expires).getTime())
+  const expiresIssue =
+    expires.trim() !== '' && Number.isNaN(new Date(expires).getTime())
       ? '过期时间格式不正确'
       : null;
+  const nameError = submitted ? nameIssue : null;
+  const quotaError = submitted ? quotaIssue : null;
+  const expiresError = submitted ? expiresIssue : null;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     setSubmitted(true);
     setServerError(null);
-    if (nameError || quotaError || expiresError || !name.trim()) return;
+    if (nameIssue || quotaIssue || expiresIssue) return;
     setBusy(true);
     try {
-      const res = await api.createKey({
+      const payload = {
         name: name.trim(),
         quota_daily: quota.trim() === '' ? null : Number(quota),
         expires_at: expires.trim() === '' ? null : new Date(expires).getTime(),
-      });
-      toast.success('密钥已创建', name.trim());
+      };
+      if (editing) {
+        const res = await api.updateKey(editing.id, payload);
+        toast.success('密钥已更新', name.trim());
+        onSaved(res.item);
+      } else {
+        const res = await api.createKey(payload);
+        toast.success('密钥已创建', name.trim());
+        onSaved(res.item, res.key);
+      }
       onOpenChange(false);
-      onCreated({ name: res.item.name, plaintext: res.key });
       reset();
     } catch (err) {
       setServerError(errorMessage(err));
@@ -511,11 +620,12 @@ function CreateKeyModal({
     <Modal
       open={open}
       onOpenChange={(next) => {
+        if (busy) return;
         if (!next) reset();
         onOpenChange(next);
       }}
-      title="创建 API 密钥"
-      description="密钥明文只在创建后展示一次，请立刻保存。"
+      title={editing ? '编辑 API 密钥' : '创建 API 密钥'}
+      description={editing ? '修改名称、每日配额或有效期，保存后即时生效；密钥本身保持不变。' : '为调用方设置访问权限。密钥明文只在创建后展示一次。'}
       footer={
         <>
           <Button
@@ -529,7 +639,7 @@ function CreateKeyModal({
             取消
           </Button>
           <Button variant="primary" type="submit" form="create-key-form" loading={busy}>
-            创建密钥
+            {editing ? '保存修改' : '创建密钥'}
           </Button>
         </>
       }

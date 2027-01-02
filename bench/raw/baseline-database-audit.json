@@ -1,0 +1,343 @@
+[
+  {
+    "label": "default-w1",
+    "concurrency": 4,
+    "driverRequests": 236,
+    "driverOk": 236,
+    "logged": 236,
+    "loggedSuccess": 236,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 236
+      }
+    ]
+  },
+  {
+    "label": "default-w1",
+    "concurrency": 8,
+    "driverRequests": 475,
+    "driverOk": 475,
+    "logged": 475,
+    "loggedSuccess": 475,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 475
+      }
+    ]
+  },
+  {
+    "label": "default-w1",
+    "concurrency": 12,
+    "driverRequests": 484,
+    "driverOk": 484,
+    "logged": 484,
+    "loggedSuccess": 484,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 484
+      }
+    ]
+  },
+  {
+    "label": "default-w1",
+    "concurrency": 16,
+    "driverRequests": 480,
+    "driverOk": 480,
+    "logged": 480,
+    "loggedSuccess": 480,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 480
+      }
+    ]
+  },
+  {
+    "label": "default-w1",
+    "concurrency": 24,
+    "driverRequests": 467,
+    "driverOk": 467,
+    "logged": 467,
+    "loggedSuccess": 467,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 467
+      }
+    ]
+  },
+  {
+    "label": "default-w4",
+    "concurrency": 4,
+    "driverRequests": 236,
+    "driverOk": 236,
+    "logged": 236,
+    "loggedSuccess": 236,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 236
+      }
+    ]
+  },
+  {
+    "label": "default-w4",
+    "concurrency": 8,
+    "driverRequests": 461,
+    "driverOk": 461,
+    "logged": 461,
+    "loggedSuccess": 461,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 461
+      }
+    ]
+  },
+  {
+    "label": "default-w4",
+    "concurrency": 12,
+    "driverRequests": 675,
+    "driverOk": 675,
+    "logged": 675,
+    "loggedSuccess": 675,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 675
+      }
+    ]
+  },
+  {
+    "label": "default-w4",
+    "concurrency": 16,
+    "driverRequests": 770,
+    "driverOk": 770,
+    "logged": 770,
+    "loggedSuccess": 770,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 770
+      }
+    ]
+  },
+  {
+    "label": "default-w4",
+    "concurrency": 24,
+    "driverRequests": 1232,
+    "driverOk": 1232,
+    "logged": 1232,
+    "loggedSuccess": 1232,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 1232
+      }
+    ]
+  },
+  {
+    "label": "default-w4",
+    "concurrency": 32,
+    "driverRequests": 1632,
+    "driverOk": 1632,
+    "logged": 1632,
+    "loggedSuccess": 1632,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 1632
+      }
+    ]
+  },
+  {
+    "label": "default-w4",
+    "concurrency": 48,
+    "driverRequests": 1507,
+    "driverOk": 1507,
+    "logged": 1507,
+    "loggedSuccess": 1507,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 1507
+      }
+    ]
+  },
+  {
+    "label": "default-w4",
+    "concurrency": 64,
+    "driverRequests": 1745,
+    "driverOk": 1236,
+    "logged": 1745,
+    "loggedSuccess": 1236,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 1236
+      },
+      {
+        "status": 429,
+        "errorCode": "ERR_RATE_LIMITED",
+        "count": 509
+      }
+    ]
+  },
+  {
+    "label": "tuned-w1",
+    "concurrency": 32,
+    "driverRequests": 1354,
+    "driverOk": 1354,
+    "logged": 1354,
+    "loggedSuccess": 1354,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 1354
+      }
+    ]
+  },
+  {
+    "label": "tuned-w1",
+    "concurrency": 64,
+    "driverRequests": 2980,
+    "driverOk": 2980,
+    "logged": 2980,
+    "loggedSuccess": 2980,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 2980
+      }
+    ]
+  },
+  {
+    "label": "tuned-w1",
+    "concurrency": 128,
+    "driverRequests": 3528,
+    "driverOk": 3528,
+    "logged": 3528,
+    "loggedSuccess": 3528,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 3528
+      }
+    ]
+  },
+  {
+    "label": "tuned-w1",
+    "concurrency": 256,
+    "driverRequests": 4924,
+    "driverOk": 4924,
+    "logged": 4924,
+    "loggedSuccess": 4924,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 4924
+      }
+    ]
+  },
+  {
+    "label": "tuned-w4",
+    "concurrency": 32,
+    "driverRequests": 1685,
+    "driverOk": 1685,
+    "logged": 1685,
+    "loggedSuccess": 1685,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 1685
+      }
+    ]
+  },
+  {
+    "label": "tuned-w4",
+    "concurrency": 64,
+    "driverRequests": 2602,
+    "driverOk": 2602,
+    "logged": 2602,
+    "loggedSuccess": 2602,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 2602
+      }
+    ]
+  },
+  {
+    "label": "tuned-w4",
+    "concurrency": 128,
+    "driverRequests": 2961,
+    "driverOk": 2961,
+    "logged": 2961,
+    "loggedSuccess": 2961,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 2961
+      }
+    ]
+  },
+  {
+    "label": "tuned-w4",
+    "concurrency": 256,
+    "driverRequests": 3957,
+    "driverOk": 3957,
+    "logged": 3957,
+    "loggedSuccess": 3957,
+    "match": true,
+    "counts": [
+      {
+        "status": 200,
+        "errorCode": "",
+        "count": 3957
+      }
+    ]
+  }
+]

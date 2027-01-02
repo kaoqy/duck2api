@@ -5,6 +5,9 @@
 @layer base {
   :root {
     color-scheme: light;
+    --brand: #087f75;
+    --chart-line: #e2e9ed;
+    --chart-muted: #7b8e99;
   }
 
   html,
@@ -15,6 +18,7 @@
 
   body {
     @apply bg-bg font-sans text-fg antialiased;
+    margin: 0;
     font-size: 14px;
     font-weight: 400;
     line-height: 1.5;
@@ -29,8 +33,32 @@
     font: inherit;
   }
 
+  button,
+  a,
+  input,
+  textarea,
+  select,
+  [tabindex] {
+    touch-action: manipulation;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 3px;
+  }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: var(--brand);
+  }
+
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+
   ::selection {
-    background: rgba(37, 99, 235, 0.18);
+    background: rgba(8, 127, 117, 0.18);
   }
 
   * {
@@ -79,5 +107,37 @@
 
   .no-scrollbar::-webkit-scrollbar {
     display: none;
+  }
+
+  .page-eyebrow {
+    @apply text-[10px] font-semibold uppercase tracking-[0.2em] text-accent;
+  }
+
+  .data-table tbody tr {
+    @apply transition-colors hover:bg-surface-2/80;
+  }
+
+  .data-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .dialog-body {
+    overscroll-behavior: contain;
+  }
+
+  .workspace-grid {
+    background-image: radial-gradient(#d5e3e6 0.7px, transparent 0.7px);
+    background-size: 18px 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

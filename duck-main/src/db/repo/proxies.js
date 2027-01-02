@@ -311,29 +311,57 @@ function updateScore(id, patch = {}, now = nowMs()) {
   const state = getDb();
   const sets = [];
   const params = [];
-  if (patch.priority !== undefined) {
-    sets.push('priority = ?');
-    params.push(clampPriority(patch.priority));
+  // event_at（事件发生时间）用于防旧值覆盖：批量/多 worker 写入时，只有事件时间
+  // 不早于库内最近一次成功/失败事件，才更新 priority / fail_count / cooldown_until。
+  const eventAt = patch.event_at === undefined || patch.event_at === null ? null : Number(patch.event_at);
+  const guard = Number.isFinite(eventAt)
+    ? '? >= COALESCE(MAX(COALESCE(last_success_at, 0), COALESCE(last_failure_at, 0)), 0)'
+    : null;
+  function guarded(column, value) {
+    if (guard) {
+      sets.push(`${column} = CASE WHEN ${guard} THEN ? ELSE ${column} END`);
+      params.push(eventAt, value);
+    } else {
+      sets.push(`${column} = ?`);
+      params.push(value);
+    }
   }
+  if (patch.priority !== undefined) guarded('priority', clampPriority(patch.priority));
   if (patch.fail_count !== undefined) {
-    sets.push('fail_count = ?');
-    params.push(Math.max(0, Math.round(num(patch.fail_count) || 0)));
+    guarded('fail_count', Math.max(0, Math.round(num(patch.fail_count) || 0)));
   }
   if (patch.success_count !== undefined) {
     sets.push('success_count = ?');
     params.push(Math.max(0, Math.round(num(patch.success_count) || 0)));
   }
+  if (patch.success_count_delta !== undefined) {
+    const delta = Math.round(num(patch.success_count_delta) || 0);
+    if (delta !== 0) {
+      // 累加而不是覆盖：多 worker / 批量落库时不会互相抹掉计数。
+      sets.push('success_count = MAX(0, success_count + ?)');
+      params.push(delta);
+    }
+  }
   if (patch.last_failure_at !== undefined) {
-    sets.push('last_failure_at = ?');
-    params.push(patch.last_failure_at == null ? null : Number(patch.last_failure_at));
+    if (patch.last_failure_at == null) {
+      sets.push('last_failure_at = NULL');
+    } else {
+      const value = Number(patch.last_failure_at);
+      sets.push('last_failure_at = CASE WHEN last_failure_at IS NULL THEN ? ELSE MAX(last_failure_at, ?) END');
+      params.push(value, value);
+    }
   }
   if (patch.last_success_at !== undefined) {
-    sets.push('last_success_at = ?');
-    params.push(patch.last_success_at == null ? null : Number(patch.last_success_at));
+    if (patch.last_success_at == null) {
+      sets.push('last_success_at = NULL');
+    } else {
+      const value = Number(patch.last_success_at);
+      sets.push('last_success_at = CASE WHEN last_success_at IS NULL THEN ? ELSE MAX(last_success_at, ?) END');
+      params.push(value, value);
+    }
   }
   if (patch.cooldown_until !== undefined) {
-    sets.push('cooldown_until = ?');
-    params.push(Math.max(0, Number(patch.cooldown_until) || 0));
+    guarded('cooldown_until', Math.max(0, Number(patch.cooldown_until) || 0));
   }
   if (!sets.length) return false;
   sets.push('updated_at = ?');

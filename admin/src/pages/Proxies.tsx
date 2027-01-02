@@ -22,7 +22,7 @@ import {
   formatPercent,
   formatRelative,
 } from '@/lib/format';
-import { useAsync } from '@/lib/hooks';
+import { useAsync, useDebouncedValue, useMediaQuery } from '@/lib/hooks';
 import { useToast } from '@/lib/toast';
 import { SubscriptionsPanel } from '@/components/SubscriptionsPanel';
 import {
@@ -37,6 +37,7 @@ import {
   Input,
   Label,
   PageHeader,
+  SearchInput,
   Select,
   Skeleton,
   StatCard,
@@ -48,6 +49,7 @@ import {
 } from '@/components/kit';
 
 type Tab = 'nodes' | 'subscriptions';
+type NodeFilter = 'all' | 'healthy' | 'unhealthy' | 'disabled';
 
 function HealthDot({ proxy }: { proxy: ProxyNode }) {
   const checked = Boolean(proxy.health.checked_at);
@@ -55,7 +57,7 @@ function HealthDot({ proxy }: { proxy: ProxyNode }) {
     <span
       className={cn(
         'h-2.5 w-2.5 shrink-0 rounded-full',
-        proxy.health.ok ? 'bg-success' : checked ? 'bg-danger' : 'bg-slate-300',
+        proxy.health.ok ? 'bg-success' : checked ? 'bg-danger' : 'bg-faint/40',
       )}
       aria-hidden
     />
@@ -81,11 +83,11 @@ function NodeRow({
 }) {
   const cooling = proxy.cooldown_until > Date.now();
   return (
-    <tr className="border-b border-line/70 last:border-b-0">
+    <tr className="border-b border-line/70 transition-colors last:border-b-0 hover:bg-surface-2/60">
       <Td>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <HealthDot proxy={proxy} />
-          <span className="font-medium text-fg">{proxy.label}</span>
+          <span className="break-words font-semibold text-fg">{proxy.label}</span>
           {!proxy.enabled ? <Badge>已停用</Badge> : null}
           {proxy.source === 'subscription' ? <Badge tone="blue">订阅</Badge> : null}
         </div>
@@ -209,12 +211,12 @@ function NodeCard({
   const healthText = proxy.health.ok ? '健康' : proxy.health.checked_at ? '异常' : '未检测';
   const healthTone = proxy.health.ok ? 'text-success' : proxy.health.checked_at ? 'text-danger' : 'text-faint';
   return (
-    <Card className="p-4">
+    <Card className="flex h-full flex-col p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <HealthDot proxy={proxy} />
-            <span className="truncate text-[13.5px] font-medium text-fg">{proxy.label}</span>
+            <span className="break-words text-[14px] font-semibold text-fg">{proxy.label}</span>
             {!proxy.enabled ? <Badge>已停用</Badge> : null}
             {proxy.source === 'subscription' ? <Badge tone="blue">订阅</Badge> : null}
           </div>
@@ -231,33 +233,32 @@ function NodeCard({
         />
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px]">
-        <span className={healthTone}>{healthText}</span>
-        <span className="text-faint">
-          {proxy.health.latency_ms != null ? formatMs(proxy.health.latency_ms) : '—'}
-          {proxy.health.checked_at ? ` · ${formatRelative(proxy.health.checked_at)}` : ''}
-        </span>
-        <span className="text-faint">
-          优先级 {proxy.priority} · 权重 {proxy.weight}
-        </span>
-        {cooling ? <Badge tone="amber">冷却中</Badge> : null}
-        {proxy.fail_count > 0 ? (
-          <span className="text-danger">连续失败 {proxy.fail_count}</span>
-        ) : null}
+      <div className="mt-4 grid grid-cols-2 gap-4 rounded-xl bg-surface-2 px-3.5 py-3 text-[11.5px]">
+        <div>
+          <p className="text-faint">健康状态</p>
+          <p className={cn('mt-1 font-medium', healthTone)}>{healthText} · {proxy.health.latency_ms != null ? formatMs(proxy.health.latency_ms) : '—'}</p>
+          <p className="mt-1 text-[11px] text-faint">{proxy.health.checked_at ? formatRelative(proxy.health.checked_at) : '等待首次检测'}</p>
+        </div>
+        <div>
+          <p className="text-faint">优先级 / 权重</p>
+          <p className="nums mt-1 text-fg">{proxy.priority} <span className="text-faint">/ {proxy.weight}</span></p>
+          {cooling ? <Badge tone="amber" className="mt-1">冷却中</Badge> : null}
+          {proxy.fail_count > 0 ? <p className="mt-1 text-danger">连续失败 {proxy.fail_count}</p> : null}
+        </div>
       </div>
-      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-faint">
-        <span>请求 {formatNumber(proxy.stats.requests)} 次</span>
-        <span>成功率 {formatPercent(proxy.stats.successRate)}</span>
-        <span>今日 {formatBytes(proxy.stats.todayBytes)}</span>
+      <div className="mb-4 mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-faint">
+        <span>请求 <span className="nums text-muted">{formatNumber(proxy.stats.requests)}</span> 次</span>
+        <span>成功率 <span className="nums text-muted">{formatPercent(proxy.stats.successRate)}</span></span>
+        <span>今日 <span className="nums text-muted">{formatBytes(proxy.stats.todayBytes)}</span></span>
       </div>
 
       {proxy.health.error ? (
-        <p className="mt-2 break-words rounded-lg border border-danger/20 bg-danger-soft px-2.5 py-1.5 text-[11px] leading-4 text-danger">
+        <p className="mb-4 break-words rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-[11px] leading-5 text-danger">
           {proxy.health.error}
         </p>
       ) : null}
 
-      <div className="mt-3 flex items-center justify-end gap-1 border-t border-line pt-2">
+      <div className="mt-auto flex flex-wrap items-center justify-end gap-1 border-t border-line pt-3">
         <Button
           size="sm"
           variant="ghost"
@@ -295,6 +296,10 @@ export default function ProxiesPage() {
   const toast = useToast();
   const proxies = useAsync((signal) => api.proxies(signal), [], { refreshMs: 20_000 });
   const [tab, setTab] = useState<Tab>('nodes');
+  const [query, setQuery] = useState('');
+  const debounced = useDebouncedValue(query, 200);
+  const [filter, setFilter] = useState<NodeFilter>('all');
+  const useCards = useMediaQuery('(max-width: 1279px)');
   const [checkingId, setCheckingId] = useState<string | null>(null);
   const [checkingAll, setCheckingAll] = useState(false);
   const [resetting, setResetting] = useState(false);
@@ -305,16 +310,28 @@ export default function ProxiesPage() {
   const [pendingDelete, setPendingDelete] = useState<ProxyNode | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const items = proxies.data?.items ?? [];
+  const items = useMemo(() => proxies.data?.items ?? [], [proxies.data]);
   const mode = proxies.data?.mode ?? 'croxy';
   const socksEnabled = proxies.data?.socksEnabled !== false;
-  const healthy = items.filter((item) => item.enabled && item.health.ok).length;
-  const avgLatency = useMemo(() => {
-    const ok = items.filter((item) => item.health.ok && item.health.latency_ms != null);
-    if (ok.length === 0) return null;
-    return ok.reduce((sum, item) => sum + (item.health.latency_ms ?? 0), 0) / ok.length;
+  const { healthy, avgLatency, totalBytes } = useMemo(() => {
+    const ok = items.filter((item) => item.enabled && item.health.ok);
+    const timed = ok.filter((item) => item.health.latency_ms != null);
+    return {
+      healthy: ok.length,
+      avgLatency: timed.length ? timed.reduce((sum, item) => sum + (item.health.latency_ms ?? 0), 0) / timed.length : null,
+      totalBytes: items.reduce((sum, item) => sum + (item.stats.todayBytes ?? 0), 0),
+    };
   }, [items]);
-  const totalBytes = items.reduce((sum, item) => sum + (item.stats.todayBytes ?? 0), 0);
+  const visible = useMemo(() => {
+    const q = debounced.trim().toLowerCase();
+    return items.filter((item) => {
+      if (filter === 'healthy' && (!item.enabled || !item.health.ok)) return false;
+      if (filter === 'unhealthy' && (!item.enabled || item.health.ok)) return false;
+      if (filter === 'disabled' && item.enabled) return false;
+      return !q || `${item.label} ${item.host}:${item.port} ${item.type} ${item.health.error ?? ''}`.toLowerCase().includes(q);
+    });
+  }, [items, debounced, filter]);
+  const nodeBusy = checkingAll || checkingId !== null || resetting || busyId !== null || deleting;
 
   const applyItem = (item: ProxyNode) => {
     proxies.setData((prev) =>
@@ -323,6 +340,7 @@ export default function ProxiesPage() {
   };
 
   const checkOne = async (proxy: ProxyNode) => {
+    if (nodeBusy) return;
     setCheckingId(proxy.id);
     try {
       const res = await api.checkProxy(proxy.id);
@@ -341,6 +359,7 @@ export default function ProxiesPage() {
   };
 
   const checkAll = async () => {
+    if (nodeBusy || items.length === 0) return;
     setCheckingAll(true);
     try {
       const res = await api.checkAllProxies();
@@ -368,6 +387,7 @@ export default function ProxiesPage() {
   };
 
   const resetPriority = async () => {
+    if (nodeBusy || items.length === 0) return;
     setResetting(true);
     try {
       const res = await api.resetProxyPriority();
@@ -381,6 +401,7 @@ export default function ProxiesPage() {
   };
 
   const toggle = async (proxy: ProxyNode, enabled: boolean) => {
+    if (nodeBusy) return;
     setBusyId(proxy.id);
     try {
       const res = await api.updateProxy(proxy.id, { enabled });
@@ -394,7 +415,7 @@ export default function ProxiesPage() {
   };
 
   const remove = async () => {
-    if (!pendingDelete) return;
+    if (!pendingDelete || deleting) return;
     setDeleting(true);
     try {
       await api.deleteProxy(pendingDelete.id);
@@ -426,6 +447,11 @@ export default function ProxiesPage() {
         }
       />
 
+      {proxies.status === 'loading' && !proxies.data ? (
+        <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, index) => <Card key={index} className="p-5"><Skeleton className="h-3 w-20" /><Skeleton className="mt-4 h-7 w-24" /><Skeleton className="mt-3 h-3 w-3/4" /></Card>)}
+        </div>
+      ) : proxies.data ? (
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard
           icon={Network}
@@ -451,7 +477,7 @@ export default function ProxiesPage() {
           icon={Zap}
           label="平均延迟"
           value={avgLatency === null ? '—' : formatMs(avgLatency)}
-          hint="健康节点平均值"
+          hint="已启用的健康节点"
         />
         <StatCard
           icon={Globe2}
@@ -460,8 +486,9 @@ export default function ProxiesPage() {
           hint="所有节点累计"
         />
       </div>
+      ) : null}
 
-      {!socksEnabled ? (
+      {proxies.data && !socksEnabled ? (
         <div className="mt-4 flex flex-col gap-3 rounded-xl border border-danger/25 bg-danger-soft px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-2.5 text-[12.5px] leading-5 text-danger">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
@@ -484,7 +511,7 @@ export default function ProxiesPage() {
         </div>
       ) : null}
 
-      {mode === 'croxy' && socksEnabled ? (
+      {proxies.data && mode === 'croxy' && socksEnabled ? (
         <div className="mt-4 flex flex-col gap-3 rounded-xl border border-warn/25 bg-warn-soft px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-2.5 text-[12.5px] leading-5 text-warn">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
@@ -506,7 +533,7 @@ export default function ProxiesPage() {
         </div>
       ) : null}
 
-      <div className="mt-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="mt-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <Tabs
           items={[
             { id: 'nodes', label: '代理节点', count: items.length },
@@ -521,6 +548,7 @@ export default function ProxiesPage() {
               size="sm"
               variant="secondary"
               loading={checkingAll}
+              disabled={nodeBusy || items.length === 0}
               onClick={() => void checkAll()}
               icon={<RefreshCw className={cn('h-3.5 w-3.5', checkingAll && 'animate-spin')} />}
             >
@@ -530,6 +558,7 @@ export default function ProxiesPage() {
               size="sm"
               variant="secondary"
               loading={resetting}
+              disabled={nodeBusy || items.length === 0}
               onClick={() => void resetPriority()}
               icon={<Activity className="h-3.5 w-3.5" />}
             >
@@ -549,6 +578,31 @@ export default function ProxiesPage() {
           </div>
         ) : null}
       </div>
+
+      {proxies.status === 'error' && proxies.data ? (
+        <div role="status" className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warn/20 bg-warn-soft px-4 py-3 text-[12px] text-warn">
+          <span>代理池状态刷新失败，当前显示上次成功加载的数据。</span>
+          <Button size="sm" variant="ghost" onClick={proxies.reload}>重试</Button>
+        </div>
+      ) : null}
+
+      {tab === 'nodes' && items.length > 0 ? (
+        <Card className="mt-4 flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-[14px] font-semibold text-fg">出口节点</h2>
+            <p className="mt-1 text-[11.5px] text-faint">每 20 秒更新状态 · {formatNumber(healthy)} 个节点可参与分流</p>
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <SearchInput value={query} onChange={setQuery} placeholder="搜索名称、地址或错误信息" className="sm:w-64" />
+            <Select value={filter} onChange={(event) => setFilter(event.target.value as NodeFilter)} aria-label="筛选节点状态" className="h-9 sm:w-36">
+              <option value="all">全部状态</option>
+              <option value="healthy">可用节点</option>
+              <option value="unhealthy">异常 / 未检测</option>
+              <option value="disabled">已停用</option>
+            </Select>
+          </div>
+        </Card>
+      ) : null}
 
       <div className="mt-4">
         {tab === 'subscriptions' ? (
@@ -589,15 +643,16 @@ export default function ProxiesPage() {
               }
             />
           </Card>
-        ) : (
-          <>
-            <div className="space-y-3 md:hidden">
-              {items.map((proxy) => (
+        ) : visible.length === 0 ? (
+          <Card><EmptyState icon={Waypoints} title="没有匹配的节点" description="试试其他关键词或状态，也可以清除当前筛选。" action={<Button size="sm" variant="secondary" onClick={() => { setQuery(''); setFilter('all'); }}>清除筛选</Button>} /></Card>
+        ) : useCards ? (
+            <div className="grid gap-4 md:grid-cols-2">
+              {visible.map((proxy) => (
                 <NodeCard
                   key={proxy.id}
                   proxy={proxy}
-                  checking={checkingId === proxy.id}
-                  busy={busyId === proxy.id}
+                  checking={checkingAll || checkingId === proxy.id}
+                  busy={nodeBusy}
                   onCheck={() => void checkOne(proxy)}
                   onToggle={(enabled) => void toggle(proxy, enabled)}
                   onEdit={() => {
@@ -608,7 +663,8 @@ export default function ProxiesPage() {
                 />
               ))}
             </div>
-            <Card className="hidden overflow-hidden md:block">
+        ) : (
+            <Card className="overflow-hidden">
               <TableWrap>
                 <thead>
                   <tr>
@@ -621,12 +677,12 @@ export default function ProxiesPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {items.map((proxy) => (
+                  {visible.map((proxy) => (
                     <NodeRow
                       key={proxy.id}
                       proxy={proxy}
-                      checking={checkingId === proxy.id}
-                      busy={busyId === proxy.id}
+                      checking={checkingAll || checkingId === proxy.id}
+                      busy={nodeBusy}
                       onCheck={() => void checkOne(proxy)}
                       onToggle={(enabled) => void toggle(proxy, enabled)}
                       onEdit={() => {
@@ -639,15 +695,14 @@ export default function ProxiesPage() {
                 </tbody>
               </TableWrap>
             </Card>
-          </>
         )}
       </div>
 
       {tab === 'nodes' && items.length > 0 ? (
-        <p className="mt-4 flex items-center gap-1.5 text-[11.5px] text-faint">
-          <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
-          节点失败时优先级会下降并进入冷却；请求成功后自动恢复。可在上方「恢复优先级」一键重置。
-        </p>
+        <div className="mt-4 flex flex-col justify-between gap-2 text-[11.5px] leading-5 text-faint lg:flex-row">
+          <p className="flex items-start gap-1.5"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />节点失败后会降级并冷却，成功后自动恢复；也可手动恢复优先级。</p>
+          <span className="shrink-0">显示 {formatNumber(visible.length)} / {formatNumber(items.length)} 个节点</span>
+        </div>
       ) : null}
 
       <ProxyDrawer
@@ -727,30 +782,35 @@ function ProxyDrawer({
     setServerError(null);
   }, [open, editing]);
 
-  const labelError = submitted && !label.trim() ? '请输入节点名称' : null;
-  const hostError = submitted && !host.trim() ? '请输入主机地址' : null;
+  const labelIssue = !label.trim() ? '请输入节点名称' : null;
+  const hostIssue = !host.trim() ? '请输入主机地址' : null;
   const portNumber = Number(port);
-  const portError =
-    submitted && (!Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535)
+  const portIssue =
+    !Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535
       ? '端口需在 1–65535 之间'
       : null;
   const weightNumber = Number(weight);
-  const weightError =
-    submitted && (!Number.isInteger(weightNumber) || weightNumber < 1 || weightNumber > 100)
+  const weightIssue =
+    !Number.isInteger(weightNumber) || weightNumber < 1 || weightNumber > 100
       ? '权重需为 1–100 的整数'
       : null;
   const priorityNumber = Number(priority);
-  const priorityError =
-    submitted && (!Number.isInteger(priorityNumber) || priorityNumber < 0 || priorityNumber > 100)
+  const priorityIssue =
+    priority.trim() === '' || !Number.isInteger(priorityNumber) || priorityNumber < 0 || priorityNumber > 100
       ? '优先级需为 0–100 的整数'
       : null;
+  const labelError = submitted ? labelIssue : null;
+  const hostError = submitted ? hostIssue : null;
+  const portError = submitted ? portIssue : null;
+  const weightError = submitted ? weightIssue : null;
+  const priorityError = submitted ? priorityIssue : null;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     setSubmitted(true);
     setServerError(null);
-    if (labelError || hostError || portError || weightError || priorityError) return;
-    if (!label.trim() || !host.trim()) return;
+    if (labelIssue || hostIssue || portIssue || weightIssue || priorityIssue) return;
 
     setBusy(true);
     try {
@@ -789,7 +849,7 @@ function ProxyDrawer({
   return (
     <Drawer
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(next) => { if (!busy) onOpenChange(next); }}
       title={editing ? '编辑代理节点' : '新增代理节点'}
       description="仅支持 SOCKS5 / SOCKS4（不支持 HTTP 代理；带密码的节点请使用 SOCKS5）。保存后即时生效。"
       footer={
@@ -933,7 +993,7 @@ function ProxyDrawer({
             <span className="block text-[12.5px] text-fg">启用节点</span>
             <span className="mt-0.5 block text-[11.5px] text-faint">停用后不参与分流。</span>
           </span>
-          <Switch checked={enabled} onCheckedChange={setEnabled} label="启用节点" />
+          <Switch checked={enabled} onCheckedChange={setEnabled} disabled={busy} label="启用节点" />
         </label>
 
         {serverError ? (

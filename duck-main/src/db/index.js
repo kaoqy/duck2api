@@ -130,6 +130,10 @@ class DatabaseFacade {
     return { ...this._state.writer.stats(), info: this.info() };
   }
 
+  configure(options) {
+    this._state.writer.configure(options);
+  }
+
   close() {
     return closeDatabase();
   }
@@ -158,7 +162,7 @@ function openDatabase(options = {}) {
 
   const sqlite = new SqliteDatabase(file, { busyTimeoutMs, preferred });
   const migrations = migrate(sqlite, { dir: migrationsDir, logger, now });
-  const writer = new BatchWriter({ sqlite, flushMs, flushRows, capacity, logger });
+  const writer = new BatchWriter({ sqlite, flushMs, flushRows, capacity, logger, deferThresholdFlush: options.deferThresholdFlush });
 
   openEpoch += 1;
   const state = {
@@ -170,6 +174,7 @@ function openDatabase(options = {}) {
     logger,
     migrationsDir,
     busyTimeoutMs,
+    sharedQuotas: options.sharedQuotas === true,
     migrations,
     now,
     facade: null,
@@ -239,6 +244,7 @@ const db = {
   pragma: (name) => getDb().facade.pragma(name),
   info: () => (active ? active.facade.info() : { open: false, file: null }),
   stats: () => (active ? active.facade.stats() : { open: false }),
+  configure: (options) => getDb().facade.configure(options),
   close: () => closeDatabase(),
   isOpen: () => !!active,
 };

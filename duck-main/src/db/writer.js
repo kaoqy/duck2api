@@ -7,6 +7,7 @@
  * 这里用「内存环形缓冲 + 定时/定量批量事务」：
  *   - db.write(sql, params) 只做一次数组写入（O(1)），不触碰磁盘；
  *   - 每 flushMs（默认 200ms）或攒够 flushRows（默认 50）条，在一个事务里落库；
+ *     deferThresholdFlush=true 时，定量落库合并到 setImmediate，避免请求栈上同步 I/O；
  *   - flush() 同步落库（优雅退出前调用，server.js 的 shutdown 里调用）；
  *   - 落库异常只记日志并把 healthy() 置 false，绝不向请求路径抛异常；
  *   - 环形缓冲满了丢最旧的（埋点可以丢，不能拖垮进程），并计数 dropped。
@@ -30,12 +31,15 @@ class BatchWriter {
     this.flushMs = Math.max(1, Number(options.flushMs) || DEFAULTS.flushMs);
     this.flushRows = Math.max(1, Number(options.flushRows) || DEFAULTS.flushRows);
     this.capacity = Math.max(1, Number(options.capacity) || DEFAULTS.capacity);
+    // 保留直接使用 BatchWriter 的同步阈值语义，服务端可显式开启异步阈值。
+    this.deferThresholdFlush = options.deferThresholdFlush === true;
     this.logger = options.logger || null;
 
     this._buf = new Array(this.capacity);
     this._head = 0;
     this._count = 0;
     this._timer = null;
+    this._immediate = null;
     this._flushing = false;
     this._closed = false;
 
@@ -68,7 +72,7 @@ class BatchWriter {
     const tail = (this._head + this._count) % this.capacity;
     this._buf[tail] = { sql, params: params === undefined ? [] : params };
     this._count += 1;
-    if (this._count >= this.flushRows) {
+    if (this._count >= this.flushRows && !this.deferThresholdFlush) {
       this.flush();
     } else {
       this._schedule();
@@ -79,7 +83,7 @@ class BatchWriter {
   /** 同步落库。永不抛异常；返回 {ok, written, failed, error?}。 */
   flush() {
     if (this._flushing) return { ok: true, written: 0, failed: 0, skipped: true };
-    this._clearTimer();
+    this._clearScheduledFlush();
     if (this._count === 0) {
       this._lastFlushAt = Date.now();
       return { ok: true, written: 0, failed: 0 };
@@ -123,6 +127,23 @@ class BatchWriter {
     return { ok: failed === 0, written, failed, error: failed ? this._lastError : undefined };
   }
 
+  /** 热更新批量参数；异步阈值模式下仍不在调用栈上落库。 */
+  configure(options = {}) {
+    const flushMs = options.flushMs === undefined
+      ? this.flushMs
+      : Math.max(1, Number(options.flushMs) || DEFAULTS.flushMs);
+    const flushRows = options.flushRows === undefined
+      ? this.flushRows
+      : Math.max(1, Number(options.flushRows) || DEFAULTS.flushRows);
+    if (flushMs === this.flushMs && flushRows === this.flushRows) return this.stats();
+    this.flushMs = flushMs;
+    this.flushRows = flushRows;
+    this._clearScheduledFlush();
+    if (!this._closed && this._count >= this.flushRows && !this.deferThresholdFlush) this.flush();
+    else this._schedule();
+    return this.stats();
+  }
+
   _flushOneByOne(items) {
     let written = 0;
     let failed = 0;
@@ -150,7 +171,16 @@ class BatchWriter {
   }
 
   _schedule() {
-    if (this._timer || this._count === 0 || this._closed) return;
+    if (this._count === 0 || this._closed || this._immediate) return;
+    if (this.deferThresholdFlush && this._count >= this.flushRows) {
+      this._clearTimer();
+      this._immediate = unref(setImmediate(() => {
+        this._immediate = null;
+        this.flush();
+      }));
+      return;
+    }
+    if (this._timer) return;
     this._timer = unref(
       setTimeout(() => {
         this._timer = null;
@@ -166,6 +196,14 @@ class BatchWriter {
     }
   }
 
+  _clearScheduledFlush() {
+    this._clearTimer();
+    if (this._immediate) {
+      clearImmediate(this._immediate);
+      this._immediate = null;
+    }
+  }
+
   /** 最近一次落库是否成功（/readyz 用）。 */
   healthy() {
     return this._healthy;
@@ -176,7 +214,7 @@ class BatchWriter {
     if (this._closed) return { ok: true, written: 0 };
     const result = this.flush();
     this._closed = true;
-    this._clearTimer();
+    this._clearScheduledFlush();
     return result;
   }
 

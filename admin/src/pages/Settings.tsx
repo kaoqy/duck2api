@@ -1,19 +1,31 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
+  Check,
   ChevronDown,
+  CloudUpload,
   RotateCcw,
   Save,
+  Settings2,
   SlidersHorizontal,
   Undo2,
 } from 'lucide-react';
 import { api, errorMessage, type SettingItem } from '@/lib/api';
 import { cn } from '@/lib/cn';
-import { formatNumber } from '@/lib/format';
 import { useAsync, useDebouncedValue } from '@/lib/hooks';
 import { setOnboardingDismissed } from '@/lib/onboarding';
+import {
+  commonKeysFor,
+  enumValuesOf,
+  formatSettingValue,
+  isCustomized,
+  sameValue,
+  taskGroups,
+  validateSetting,
+  type DraftValue,
+} from '@/lib/settings';
 import { useToast } from '@/lib/toast';
-import { StoragePanel } from '@/components/StoragePanel';
 import {
   Badge,
   Button,
@@ -31,682 +43,263 @@ import {
   Tabs,
 } from '@/components/kit';
 
-const GROUP_META: Record<string, { label: string; desc: string }> = {
-  queue: { label: '队列与并发', desc: '排队上限、单 key 并发与跨 key 轮转的相关阈值。' },
-  image: { label: '图片生成', desc: '图片并发、上游生图模型、留存与公开访问。' },
-  timeouts: { label: '超时矩阵', desc: '连接、首字节、空闲、总时长等超时。' },
-  stream: { label: '流式与背压', desc: 'SSE 心跳与慢客户端缓冲上限。' },
-  upstream: { label: '上游池与熔断', desc: '网页会话池、熔断、重试与默认模型。' },
-  proxy: { label: 'SOCKS 分流', desc: 'SOCKS 总开关、节点选择、并发与健康检查。' },
-  croxy: { label: 'croxy 网页会话', desc: '网页会话回退通道。' },
-  captcha: { label: '验证码服务', desc: '验证码求解服务地址与就绪要求。' },
-  api: { label: '接口与安全', desc: 'CORS、对外地址、代理信任与后台 cookie。' },
-  admin: { label: '管理员与登录', desc: '后台会话有效期与登录限流。' },
-  db: { label: '数据库', desc: 'SQLite 超时与埋点批量落库参数。' },
-  log: { label: '日志', desc: '日志级别、格式与慢请求阈值。' },
-  shutdown: { label: '退出与关闭', desc: '优雅退出等待与摘流窗口。' },
-  misc: { label: '画廊', desc: '公共画廊开放、提示词与分页。' },
-  other: { label: '其它参数', desc: '未归类的运行时参数。' },
-};
+const StoragePanel = lazy(() => import(/* webpackChunkName: "settings-storage" */ '@/components/StoragePanel')
+  .then((module) => ({ default: module.StoragePanel })));
 
-const GROUP_ORDER = [
-  'queue',
-  'image',
-  'timeouts',
-  'proxy',
-  'upstream',
-  'captcha',
-  'api',
-  'misc',
-  'log',
-  'stream',
-  'croxy',
-  'admin',
-  'db',
-  'shutdown',
-];
-
-/** 配置中心默认只展示常用项；搜索、只看已修改或打开「显示高级参数」时展示全部。 */
-const COMMON_KEYS = new Set([
-  'queue.maxGlobal',
-  'queue.maxPerKey',
-  'queue.timeoutMs',
-  'chat.maxConcurrency',
-  'image.maxConcurrency',
-  'image.upstreamModel',
-  'image.includeBase64',
-  'image.publicUrls',
-  'image.retentionDays',
-  'image.retentionMaxFiles',
-  'timeouts.totalMs',
-  'timeouts.totalImageMs',
-  'upstream.defaultModel',
-  'proxy.strategy',
-  'proxy.maxInFlight',
-  'socks.enabled',
-  'captcha.solverUrl',
-  'api.corsOrigin',
-  'api.publicBaseUrl',
-  'api.adminCookieSecure',
-  'gallery.public',
-  'gallery.showPrompt',
-  'gallery.pageSize',
-  'log.level',
-]);
-
-const SOURCE_LABEL: Record<string, string> = {
-  default: '默认值',
-  env: '环境变量',
-  db: '面板修改',
-  runtime: '运行时',
-};
-
-function groupOf(item: SettingItem): string {
-  if (item.group) return item.group;
-  const prefix = item.key.includes('.') ? item.key.split('.')[0] : 'other';
-  return prefix === 'metrics' ? 'log' : prefix;
-}
-
-function enumValuesOf(item: SettingItem): string[] {
-  if (Array.isArray(item.enumValues) && item.enumValues.length > 0) return item.enumValues;
-  if (Array.isArray(item.values) && item.values.length > 0) return item.values;
-  return [];
-}
-
-function formatValue(item: SettingItem, value: string | number | boolean): string {
-  if (item.type === 'bool') return value ? '开' : '关';
-  if (value === '' || value === null || value === undefined) return '—';
-  return `${value}${item.unit ? ` ${item.unit}` : ''}`;
-}
-
-type DraftValue = string | number | boolean;
-type Drafts = Record<string, DraftValue>;
+type Values = Record<string, DraftValue>;
 type Errors = Record<string, string>;
-type Tab = 'runtime' | 'storage';
 
-interface GroupView {
-  id: string;
-  label: string;
-  desc: string;
-  items: SettingItem[];
+function sourceLabel(item: SettingItem): string {
+  if (!item.source || item.source === 'default') return '默认配置';
+  if (item.source === 'db') return '面板配置';
+  if (item.source === 'runtime') return '运行时';
+  return '环境变量';
 }
 
-function SettingRow({
+const SettingRow = memo(function SettingRow({
   item,
   value,
   dirty,
   error,
+  disabled,
+  detailed,
   onChange,
-  onResetDefault,
+  onReset,
 }: {
   item: SettingItem;
   value: DraftValue;
   dirty: boolean;
   error?: string;
-  onChange: (value: DraftValue) => void;
-  onResetDefault: () => void;
+  disabled: boolean;
+  detailed: boolean;
+  onChange: (key: string, value: DraftValue) => void;
+  onReset: (item: SettingItem) => void;
 }) {
   const options = enumValuesOf(item);
-  const set = (next: DraftValue) => onChange(next);
-
+  const customized = isCustomized(item);
+  const description = item.description || item.hint;
+  const id = `setting-${item.key.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+  const canReset = !sameValue(value, item.default);
+  const needsRestart = item.restart || (typeof item.live === 'string' && item.live.includes('重启'));
   return (
-    <div className="flex flex-col gap-3 border-b border-line/70 px-5 py-4 last:border-b-0 lg:flex-row lg:items-start lg:justify-between">
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="text-[13px] font-medium text-fg">{item.label}</p>
-          {dirty ? <Badge tone="blue">未保存</Badge> : null}
-          {item.restart ? <Badge tone="amber">需重启</Badge> : null}
-          {item.danger ? <Badge tone="red">危险</Badge> : null}
-          {item.source && item.source !== 'default' ? (
-            <Badge tone={item.source === 'env' ? 'blue' : 'green'}>
-              {SOURCE_LABEL[item.source] ?? item.source}
-            </Badge>
-          ) : null}
+    <div className={cn('border-b border-line/75 px-5 py-5 last:border-b-0 sm:px-6', dirty && 'bg-accent-50/40')}>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between lg:gap-6">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor={item.type === 'bool' ? undefined : id} className="text-[13px] font-semibold text-fg">{item.label || item.key}</label>
+            {dirty ? <Badge tone="blue">未保存</Badge> : customized ? <span className="flex items-center gap-1 text-[10px] font-medium text-accent"><span className="h-1 w-1 rounded-full bg-accent" />已调整</span> : null}
+            {needsRestart ? <Badge tone="amber">需重启</Badge> : null}
+            {item.danger ? <Badge tone="red">谨慎修改</Badge> : null}
+          </div>
+          {description ? <p id={`${id}-hint`} className="mt-1.5 max-w-[68ch] break-words text-[12px] leading-5 text-muted">{description}</p> : null}
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] leading-5 text-faint">
+            <span>默认：<span className="nums">{formatSettingValue(item, item.default)}</span></span>
+            <span>{sourceLabel(item)}</span>
+            {item.type === 'int' && (item.min !== undefined || item.max !== undefined) ? <span>范围 {item.min ?? '不限'} – {item.max ?? '不限'}</span> : null}
+          </div>
+          {detailed ? <p className="mono mt-1 break-all text-[10px] leading-5 text-faint">{item.key}{typeof item.env === 'string' ? ` · ${item.env}` : ''}</p> : null}
+          <div id={`${id}-error`}><FieldError>{error}</FieldError></div>
         </div>
-        <p className="mono mt-1 break-all text-[11px] leading-4 text-faint">
-          {item.key}
-          {item.env ? ` · ${item.env}` : ''} · 默认 {formatValue(item, item.default)}
-          {item.type === 'int' && (item.min !== undefined || item.max !== undefined)
-            ? ` · 范围 ${item.min ?? '—'}–${item.max ?? '—'}`
-            : ''}
-        </p>
-        {item.hint ? (
-          <p className="mt-1.5 max-w-[64ch] text-[11.5px] leading-5 text-muted">{item.hint}</p>
-        ) : null}
-        {item.danger ? (
-          <p className="mt-1 flex items-start gap-1 text-[11.5px] leading-4 text-danger">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-            调整此项会立即影响在线流量，保存前会二次确认。
-          </p>
-        ) : null}
-        <FieldError>{error}</FieldError>
-      </div>
-
-      <div className="flex w-full shrink-0 flex-wrap items-center gap-2 lg:w-auto lg:justify-end">
-        {item.type === 'bool' ? (
-          <div className="flex items-center gap-2">
-            <span className="text-[12px] text-muted">{value ? '开启' : '关闭'}</span>
-            <Switch
-              checked={Boolean(value)}
-              onCheckedChange={(next) => set(next)}
-              label={item.label}
-            />
+        <div className="flex w-full shrink-0 flex-col gap-2 lg:w-[260px]">
+          {item.type === 'bool' ? (
+            <div className="flex h-10 items-center justify-between rounded-lg border border-line bg-surface px-3 lg:ml-auto lg:w-[150px]">
+              <span className="text-[12px] text-muted">{value === true || value === 'true' ? '已开启' : '已关闭'}</span>
+              <Switch checked={value === true || value === 'true'} disabled={disabled} onCheckedChange={(next) => onChange(item.key, next)} label={item.label} />
+            </div>
+          ) : item.type === 'enum' && options.length > 0 ? (
+            <Select id={id} value={String(value)} disabled={disabled} aria-describedby={description ? `${id}-hint` : undefined} aria-invalid={Boolean(error)} onChange={(event) => onChange(item.key, event.target.value)}>
+              {!options.includes(String(value)) ? <option value={String(value)}>{String(value)}（当前值）</option> : null}
+              {options.map((option) => <option key={option} value={option}>{option}</option>)}
+            </Select>
+          ) : (
+            <div className="relative">
+              <Input id={id} type={item.type === 'int' ? 'number' : 'text'} inputMode={item.type === 'int' ? 'numeric' : undefined} min={item.min} max={item.max} step={item.type === 'int' ? 1 : undefined} value={String(value)} disabled={disabled} invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : description ? `${id}-hint` : undefined} onChange={(event) => onChange(item.key, event.target.value)} className={cn(item.type === 'int' && 'nums pr-16')} />
+              {item.type === 'int' && item.unit ? <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[10px] text-faint">{item.unit}</span> : null}
+            </div>
+          )}
+          <div className="flex min-h-6 items-center justify-between gap-2 lg:justify-end">
+            {dirty ? <button type="button" onClick={() => onChange(item.key, item.value)} disabled={disabled} className="text-[10.5px] text-muted hover:text-fg disabled:opacity-50">撤销修改</button> : null}
+            <button type="button" disabled={!canReset || disabled} onClick={() => onChange(item.key, item.default)} title={`使用默认值 ${formatSettingValue(item, item.default)}`} className="inline-flex items-center gap-1 text-[10.5px] text-faint transition hover:text-accent disabled:cursor-default disabled:opacity-40"><Undo2 className="h-3 w-3" aria-hidden />使用默认值</button>
+            {item.source === 'db' || item.source === 'runtime' ? <button type="button" disabled={disabled} onClick={() => onReset(item)} title="清除面板覆盖，恢复环境变量或默认值" className="text-[10.5px] text-faint transition hover:text-accent disabled:opacity-40">清除覆盖</button> : null}
           </div>
-        ) : item.type === 'enum' ? (
-          <Select
-            aria-label={item.label}
-            value={String(value)}
-            onChange={(event) => set(event.target.value)}
-            className="h-9 w-[200px]"
-          >
-            {options.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </Select>
-        ) : item.type === 'string' ? (
-          <Input
-            aria-label={item.label}
-            value={String(value)}
-            onChange={(event) => set(event.target.value)}
-            className="h-9 w-full sm:w-[260px]"
-          />
-        ) : (
-          <div className="flex w-full items-center gap-2 sm:w-auto">
-            <Input
-              aria-label={`${item.label}（数值）`}
-              inputMode="numeric"
-              value={String(value)}
-              onChange={(event) => {
-                const raw = event.target.value.replace(/[^\d]/g, '');
-                set(raw === '' ? '' : Number(raw));
-              }}
-              className="h-9 w-full text-right sm:w-[120px]"
-            />
-            {item.unit ? (
-              <span className="w-14 shrink-0 text-[11px] text-faint">{item.unit}</span>
-            ) : null}
-          </div>
-        )}
-
-        {dirty ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={onResetDefault}
-            title={`恢复默认值 ${formatValue(item, item.default)}`}
-            icon={<Undo2 className="h-3.5 w-3.5" />}
-          >
-            恢复默认
-          </Button>
-        ) : null}
+        </div>
       </div>
     </div>
   );
+});
+
+function SettingsSkeleton() {
+  return <div className="grid gap-5 xl:grid-cols-[210px_minmax(0,1fr)]"><Card className="hidden h-64 p-5 xl:block"><Skeleton className="h-4 w-20" /><Skeleton className="mt-5 h-32 w-full" /></Card><div className="space-y-4">{[0, 1].map((index) => <Card key={index} className="p-6"><Skeleton className="h-5 w-32" /><Skeleton className="mt-6 h-20 w-full" /><Skeleton className="mt-4 h-20 w-full" /></Card>)}</div></div>;
 }
 
 export default function SettingsPage() {
   const toast = useToast();
   const settings = useAsync((signal) => api.settings(signal), []);
-  const [tab, setTab] = useState<Tab>('runtime');
+  const [tab, setTab] = useState('runtime');
   const [query, setQuery] = useState('');
-  const debouncedQuery = useDebouncedValue(query, 200);
-  const [dirtyOnly, setDirtyOnly] = useState(false);
+  const q = useDebouncedValue(query, 150).trim().toLowerCase();
+  const [customizedOnly, setCustomizedOnly] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [drafts, setDrafts] = useState<Drafts>({});
+  const [activeTask, setActiveTask] = useState('all');
+  const [drafts, setDrafts] = useState<Values>({});
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [confirmDanger, setConfirmDanger] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
-
+  const [resetItem, setResetItem] = useState<SettingItem | null>(null);
   const items = useMemo(() => settings.data?.items ?? [], [settings.data]);
-
-  const valueOf = useCallback(
-    (item: SettingItem): DraftValue => (item.key in drafts ? drafts[item.key] : item.value),
-    [drafts],
-  );
-  const isDirty = useCallback(
-    (item: SettingItem) => String(valueOf(item)) !== String(item.value),
-    [valueOf],
-  );
-
-  const dirtyItems = useMemo(() => items.filter(isDirty), [items, isDirty]);
-  const dirtyDanger = dirtyItems.filter((item) => item.danger);
+  const groups = useMemo(() => taskGroups(items, settings.data?.groups), [items, settings.data?.groups]);
+  const commonKeys = useMemo(() => commonKeysFor(items, groups), [items, groups]);
+  const valueOf = useCallback((item: SettingItem): DraftValue => item.key in drafts ? drafts[item.key] : item.value, [drafts]);
+  const dirtyItems = useMemo(() => items.filter((item) => !sameValue(valueOf(item), item.value)), [items, valueOf]);
+  const customizedCount = useMemo(() => items.filter(isCustomized).length, [items]);
+  const showAll = showAdvanced || customizedOnly || Boolean(q);
 
   useEffect(() => {
-    setDrafts((prev) => {
+    const current = new Map(items.map((item) => [item.key, item]));
+    setDrafts((previous) => {
+      const next = { ...previous };
       let changed = false;
-      const next = { ...prev };
-      for (const item of items) {
-        if (item.key in next && String(next[item.key]) === String(item.value)) {
-          delete next[item.key];
-          changed = true;
-        }
+      for (const key of Object.keys(next)) {
+        const item = current.get(key);
+        if (!item || sameValue(next[key], item.value)) { delete next[key]; changed = true; }
       }
-      return changed ? next : prev;
+      return changed ? next : previous;
     });
   }, [items]);
 
-  const groups = useMemo<GroupView[]>(() => {
-    const provided = settings.data?.groups ?? [];
-    const ids = new Map<string, { label: string; desc: string }>();
-    for (const group of provided) {
-      ids.set(group.id, { label: group.label, desc: group.desc ?? '' });
-    }
-    for (const item of items) {
-      const id = groupOf(item);
-      if (!ids.has(id)) {
-        const meta = GROUP_META[id] ?? GROUP_META.other;
-        ids.set(id, { label: meta.label, desc: meta.desc });
-      }
-    }
-    const order = (id: string) => {
-      const index = GROUP_ORDER.indexOf(id);
-      return index < 0 ? GROUP_ORDER.length : index;
-    };
-    return [...ids.entries()]
-      .map(([id, meta]) => ({ id, ...meta }))
-      .sort((a, b) => order(a.id) - order(b.id) || a.id.localeCompare(b.id))
-      .map((group) => ({
-        ...group,
-        items: items.filter((item) => groupOf(item) === group.id),
-      }));
-  }, [settings.data, items]);
+  useEffect(() => {
+    if (dirtyItems.length === 0) return;
+    const beforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => window.removeEventListener('beforeunload', beforeUnload);
+  }, [dirtyItems.length]);
 
-  const q = debouncedQuery.trim().toLowerCase();
-  const showAll = showAdvanced || dirtyOnly || Boolean(q);
-  const commonCount = useMemo(() => items.filter((item) => COMMON_KEYS.has(item.key)).length, [items]);
-  const visibleGroups = useMemo(
-    () =>
-      groups
-        .map((group) => ({
-          ...group,
-          items: group.items.filter((item) => {
-            if (!showAll && !COMMON_KEYS.has(item.key)) return false;
-            if (dirtyOnly && !isDirty(item)) return false;
-            if (!q) return true;
-            return (
-              item.key.toLowerCase().includes(q) ||
-              item.label.toLowerCase().includes(q) ||
-              group.label.toLowerCase().includes(q)
-            );
-          }),
-        }))
-        .filter((group) => group.items.length > 0),
-    [groups, dirtyOnly, isDirty, q, showAll],
-  );
+  const setDraft = useCallback((key: string, value: DraftValue) => {
+    setDrafts((previous) => ({ ...previous, [key]: value }));
+    setErrors((previous) => {
+      if (!(key in previous)) return previous;
+      const next = { ...previous }; delete next[key]; return next;
+    });
+  }, []);
+  const requestReset = useCallback((item: SettingItem) => setResetItem(item), []);
 
-  const setDraft = (item: SettingItem, next: DraftValue) => {
-    setDrafts((prev) => ({ ...prev, [item.key]: next }));
-    setErrors((prev) => {
-      if (!(item.key in prev)) return prev;
-      const copy = { ...prev };
-      delete copy[item.key];
-      return copy;
+  const filteredGroups = useMemo(() => groups.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => {
+      if (!showAll && !commonKeys.has(item.key)) return false;
+      if (customizedOnly && !isCustomized(item) && sameValue(valueOf(item), item.value)) return false;
+      if (!q) return true;
+      return [item.key, item.label, item.description, item.hint, item.env, group.label, item.value].filter(Boolean).join(' ').toLowerCase().includes(q);
+    }),
+  })).filter((group) => group.items.length > 0), [groups, showAll, commonKeys, customizedOnly, valueOf, q]);
+  const visibleGroups = q ? filteredGroups : filteredGroups.filter((group) => activeTask === 'all' || group.id === activeTask);
+  const visibleCount = visibleGroups.reduce((count, group) => count + group.items.length, 0);
+
+  const revealErrors = (failures: Errors) => {
+    if (Object.keys(failures).length === 0) return;
+    setQuery(''); setCustomizedOnly(false); setShowAdvanced(true); setActiveTask('all');
+    setCollapsed((previous) => {
+      const next = { ...previous };
+      for (const group of groups) if (group.items.some((item) => item.key in failures)) next[group.id] = false;
+      return next;
     });
   };
 
-  const validateOne = (item: SettingItem, value: DraftValue): string | null => {
-    if (item.type === 'int') {
-      const numeric = typeof value === 'number' ? value : Number(value);
-      if (!Number.isFinite(numeric) || !Number.isInteger(numeric)) return '请输入整数';
-      if (item.min !== undefined && numeric < item.min) return `不能小于 ${item.min}`;
-      if (item.max !== undefined && numeric > item.max) return `不能大于 ${item.max}`;
-    }
-    if (item.type === 'string' && String(value).trim() === '') return '不能为空';
-    if (item.type === 'enum' && !enumValuesOf(item).includes(String(value))) return '请选择有效取值';
-    return null;
-  };
-
   const saveAll = async () => {
-    const changes: { key: string; value: string | number | boolean }[] = [];
-    const clientErrors: Errors = {};
+    if (saving || resetting || settings.refreshing) return;
+    const validation: Errors = {};
     for (const item of dirtyItems) {
-      const value = valueOf(item);
-      const message = validateOne(item, value);
-      if (message) {
-        clientErrors[item.key] = message;
-        continue;
-      }
-      changes.push({
-        key: item.key,
-        value: item.type === 'int' ? Number(value) : item.type === 'bool' ? Boolean(value) : String(value),
-      });
+      const message = validateSetting(item, valueOf(item));
+      if (message) validation[item.key] = message;
     }
-    if (Object.keys(clientErrors).length > 0) {
-      setErrors(clientErrors);
-      toast.error('存在不合法取值', '请修正标红的参数后再保存');
+    if (Object.keys(validation).length > 0) {
+      setErrors(validation);
+      revealErrors(validation);
+      toast.error('请检查配置值', '需要修正的参数已标红。');
       return;
     }
-    if (changes.length === 0) return;
-
+    if (dirtyItems.length === 0) return;
     setSaving(true);
-    setErrors({});
     try {
-      const result = await api.updateSettings(changes);
-      const updatedMap = new Map(result.updated.map((item) => [item.key, item]));
-      settings.setData((prev) =>
-        prev
-          ? {
-              ...prev,
-              items: prev.items.map((item) => updatedMap.get(item.key) ?? item),
-            }
-          : prev,
-      );
-      const errorMap: Errors = {};
-      for (const failure of result.errors) errorMap[failure.key] = failure.message;
-      setErrors(errorMap);
-      setDrafts((prev) => {
-        const next = { ...prev };
-        for (const key of Object.keys(errorMap)) delete next[key];
-        for (const item of result.updated) delete next[item.key];
-        return next;
-      });
-      if (result.errors.length > 0) {
-        toast.error(`${result.errors.length} 项保存失败`, '已在对应参数下方显示原因');
-      } else {
-        toast.success('配置已保存', `${result.updated.length} 项参数已即时生效`);
-      }
-    } catch (err) {
-      toast.error('保存失败', errorMessage(err));
-    } finally {
-      setSaving(false);
-    }
+      const result = await api.updateSettings(dirtyItems.map((item) => ({ key: item.key, value: item.type === 'int' ? Number(valueOf(item)) : item.type === 'bool' ? Boolean(valueOf(item)) : String(valueOf(item)) })));
+      const updated = new Map(result.updated.map((item) => [item.key, item]));
+      settings.setData((previous) => previous ? { ...previous, items: previous.items.map((item) => updated.has(item.key) ? { ...item, ...updated.get(item.key) } : item) } : previous);
+      setDrafts((previous) => { const next = { ...previous }; for (const key of updated.keys()) delete next[key]; return next; });
+      const failures = Object.fromEntries(result.errors.map((failure) => [failure.key, failure.message]));
+      setErrors(failures);
+      revealErrors(failures);
+      if (result.errors.length > 0) toast.error(`${result.errors.length} 项保存失败`, '失败的修改已保留，可修正后重试。');
+      else if (result.updated.length > 0) toast.success('更改已保存', `${result.updated.length} 项配置已更新；标注「需重启」的项目将在重启后生效。`);
+      else toast.info('未收到更新结果', '请刷新确认服务端状态，当前修改已保留。');
+    } catch (error) { toast.error('保存失败', errorMessage(error)); }
+    finally { setSaving(false); }
   };
 
-  const onSaveClick = () => {
-    if (dirtyDanger.length > 0) {
-      setConfirmDanger(true);
-      return;
-    }
-    void saveAll();
-  };
-
-  const resetAll = async () => {
+  const resetAll = async (item?: SettingItem) => {
+    if (resetting || saving || settings.refreshing) return;
     setResetting(true);
     try {
-      const result = await api.resetSettings();
-      toast.success('已重置为默认值', result.reset?.length ? `${result.reset.length} 项参数已恢复默认` : '全部参数已恢复默认');
-      setConfirmReset(false);
-      setDrafts({});
-      setErrors({});
-      settings.reload();
-    } catch (err) {
-      toast.error('重置失败', errorMessage(err));
-    } finally {
-      setResetting(false);
-    }
+      const result = await api.resetSettings(item?.key);
+      toast.success('面板覆盖已清除', `已重置 ${result.reset?.length ?? 0} 项；配置将使用环境变量或默认值。`);
+      setConfirmReset(false); setResetItem(null);
+      if (item) {
+        setDrafts((previous) => { const next = { ...previous }; delete next[item.key]; return next; });
+      } else setDrafts({});
+      setErrors({}); settings.reload();
+    } catch (error) { toast.error('重置失败', errorMessage(error)); }
+    finally { setResetting(false); }
   };
 
   return (
-    <div className={dirtyItems.length > 0 && tab === 'runtime' ? 'pb-20' : undefined}>
-      <PageHeader
-        title="配置中心"
-        description="运行时参数与对象存储配置；默认只展示常用项，打开「显示高级参数」可查看全部。保存后即生效。"
-        actions={
-          tab === 'runtime' ? (
-            <>
-              <Button
-                size="sm"
-                variant="secondary"
-                loading={settings.refreshing}
-                onClick={settings.reload}
-                icon={<RotateCcw className="h-3.5 w-3.5" />}
-              >
-                刷新
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setConfirmReset(true)}
-                disabled={items.length === 0}
-                icon={<RotateCcw className="h-3.5 w-3.5" />}
-              >
-                重置全部
-              </Button>
-            </>
-          ) : undefined
-        }
-      />
-
-      <div className="mb-4">
-        <Tabs
-          items={[
-            { id: 'runtime', label: '运行参数' },
-            { id: 'storage', label: '对象存储' },
-          ]}
-          value={tab}
-          onChange={(value) => setTab(value as Tab)}
-        />
+    <div className={dirtyItems.length > 0 && tab === 'runtime' ? 'pb-24' : undefined}>
+      <PageHeader title="配置中心" eyebrow="CONFIGURATION" description="只调整真正需要的选项。常用设置开箱即用，深入调优时再展开高级参数。" actions={tab === 'runtime' ? <Button size="sm" loading={settings.refreshing} disabled={saving || resetting} onClick={settings.reload} icon={<RotateCcw className="h-3.5 w-3.5" />}>刷新配置</Button> : undefined} />
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <Tabs value={tab} onChange={setTab} items={[{ id: 'runtime', label: <span className="flex items-center gap-1.5"><Settings2 className="h-3.5 w-3.5" aria-hidden />运行参数</span> }, { id: 'storage', label: <span className="flex items-center gap-1.5"><CloudUpload className="h-3.5 w-3.5" aria-hidden />对象存储</span> }]} />
+        {tab === 'runtime' && items.length > 0 ? <span className="flex items-center gap-1.5 text-[11px] text-muted"><Check className="h-3.5 w-3.5 text-accent" aria-hidden />{dirtyItems.length > 0 ? `${dirtyItems.length} 项更改待保存` : '与服务端配置同步'}</span> : null}
       </div>
-
-      {tab === 'storage' ? (
-        <StoragePanel />
-      ) : settings.status === 'error' && !settings.data ? (
-        <Card>
-          <ErrorState title="配置加载失败" error={settings.error} onRetry={settings.reload} />
+      {tab === 'storage' ? <Suspense fallback={<SettingsSkeleton />}><StoragePanel /></Suspense> : settings.status === 'error' && !settings.data ? <Card><ErrorState title="配置加载失败" error={settings.error} onRetry={settings.reload} /></Card> : !settings.data ? <SettingsSkeleton /> : items.length === 0 ? <Card><EmptyState icon={SlidersHorizontal} title="暂无可配置选项" description="服务端尚未提供设置元数据，请刷新或检查服务状态。" /></Card> : <>
+        <Card className="mb-5 p-4 sm:p-5">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <SearchInput value={query} onChange={setQuery} placeholder="搜索名称、用途或环境变量…" className="sm:max-w-sm" />
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+              <div className="flex items-center gap-2 text-[12px] text-muted"><Switch checked={customizedOnly} onCheckedChange={setCustomizedOnly} label="只看已修改" /><span>只看已修改 <span className="nums text-faint">{customizedCount || ''}</span></span></div>
+              <div className="flex items-center gap-2 text-[12px] text-muted"><Switch checked={showAdvanced} onCheckedChange={setShowAdvanced} label="显示高级参数" /><span>显示高级参数</span></div>
+            </div>
+          </div>
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line/70 pt-3 text-[11px] text-faint">
+            <Badge tone={showAll ? 'gray' : 'blue'}>{q ? '搜索全部配置' : customizedOnly ? '已修改视图' : showAdvanced ? '完整配置' : '常用配置'}</Badge>
+            <span>显示 {visibleCount} 项 / 共 {items.length} 项</span><span className="text-line-strong">·</span><span>常用 {commonKeys.size} 项</span>
+            <span className="hidden sm:inline">· 未保存与已调整状态分别标记</span>
+          </div>
         </Card>
-      ) : settings.status === 'loading' && !settings.data ? (
-        <div className="space-y-4">
-          {Array.from({ length: 3 }).map((_, index) => (
-            <Card key={index} className="p-5">
-              <Skeleton className="h-4 w-28" />
-              <div className="mt-4 space-y-3">
-                {Array.from({ length: 3 }).map((__, row) => (
-                  <Skeleton key={row} className="h-9 w-full" />
-                ))}
-              </div>
-            </Card>
-          ))}
+        <div className="grid items-start gap-5 xl:grid-cols-[210px_minmax(0,1fr)]">
+          <aside className="min-w-0 xl:sticky xl:top-24">
+            <div className="flex gap-1.5 overflow-x-auto pb-1 xl:flex-col xl:overflow-visible">
+              {[{ id: 'all', label: '全部任务', count: filteredGroups.reduce((count, group) => count + group.items.length, 0) }, ...filteredGroups.map((group) => ({ id: group.id, label: group.label, count: group.items.length }))].map((group) => <button key={group.id} type="button" onClick={() => setActiveTask(group.id)} aria-pressed={activeTask === group.id} className={cn('flex shrink-0 items-center justify-between gap-4 rounded-lg border px-3.5 py-2.5 text-left text-[12px] transition', activeTask === group.id ? 'border-accent/15 bg-accent-50 font-semibold text-accent' : 'border-transparent text-muted hover:bg-surface hover:text-fg')}><span>{group.label}</span><span className="nums text-[10px] opacity-65">{group.count}</span></button>)}
+            </div>
+            <div className="mt-5 hidden rounded-xl border border-dashed border-line-strong p-4 xl:block"><p className="text-[12px] font-semibold text-fg">安全地进行调整</p><p className="mt-2 text-[11px] leading-5 text-muted">修改先保存在草稿中，检查后统一保存。危险参数需要再次确认。</p><p className="mt-2 text-[10px] leading-5 text-faint">配置项直接来自服务端元数据，始终与当前版本保持一致。</p></div>
+          </aside>
+          <div className="min-w-0 space-y-5">
+            {visibleGroups.length === 0 ? <Card><EmptyState icon={SlidersHorizontal} title={customizedOnly ? '还没有修改过的配置' : '没有匹配的配置'} description="试试其他关键词、切换任务，或重置当前筛选。" action={<Button size="sm" onClick={() => { setQuery(''); setCustomizedOnly(false); setActiveTask('all'); }}>清除筛选</Button>} /></Card> : visibleGroups.map((group) => {
+              const isCollapsed = !q && collapsed[group.id];
+              const changed = group.items.filter((item) => !sameValue(valueOf(item), item.value)).length;
+              return <Card key={group.id} className="overflow-hidden" id={`group-${group.id}`}>
+                <button type="button" aria-expanded={!isCollapsed} aria-controls={`items-${group.id}`} onClick={() => setCollapsed((previous) => ({ ...previous, [group.id]: !previous[group.id] }))} className="flex w-full items-start justify-between gap-3 border-b border-line bg-surface-2/65 px-5 py-5 text-left transition hover:bg-surface-2 sm:px-6"><span className="min-w-0"><span className="flex flex-wrap items-center gap-2 text-[14px] font-semibold text-fg">{group.label}<Badge>{group.items.length} 项</Badge>{changed > 0 ? <Badge tone="blue">{changed} 项未保存</Badge> : null}</span><span className="mt-1.5 block text-[12px] leading-5 text-muted">{group.desc}</span></span><ChevronDown className={cn('mt-1 h-4 w-4 shrink-0 text-faint transition-transform', isCollapsed && '-rotate-90')} aria-hidden /></button>
+                {!isCollapsed ? <div id={`items-${group.id}`}>{group.items.map((item) => <SettingRow key={item.key} item={item} value={valueOf(item)} dirty={!sameValue(valueOf(item), item.value)} error={errors[item.key]} disabled={saving || resetting || settings.refreshing} detailed={showAdvanced || Boolean(q)} onChange={setDraft} onReset={requestReset} />)}</div> : null}
+              </Card>;
+            })}
+            <Card className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-[12px] font-semibold text-fg">需要再走一遍快速开始？</p><p className="mt-1 text-[11px] leading-5 text-muted">重新显示概览页的初始化清单，不会影响现有配置。</p></div><Button size="sm" variant="ghost" onClick={() => { setOnboardingDismissed(false); toast.success('快速开始已恢复', '返回概览即可查看引导清单。'); }} iconRight={<ArrowRight className="h-3.5 w-3.5" />}>重新显示</Button></Card>
+            <div className="flex flex-col gap-3 rounded-xl border border-dashed border-line-strong px-5 py-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-[12px] font-medium text-muted">清除面板配置覆盖</p><p className="mt-1 text-[11px] leading-5 text-faint">恢复环境变量或默认值。危险参数保持不变。</p></div><Button size="sm" variant="ghost" disabled={saving || resetting} onClick={() => setConfirmReset(true)} icon={<RotateCcw className="h-3.5 w-3.5" />}>重置配置</Button></div>
+          </div>
         </div>
-      ) : items.length === 0 ? (
-        <Card>
-          <EmptyState
-            icon={SlidersHorizontal}
-            title="没有可调参数"
-            description="服务端没有返回可调项，请检查后端是否暴露了设置清单。"
-          />
-        </Card>
-      ) : (
-        <>
-          <Card className="mb-4 p-4">
-            <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-              <SearchInput
-                value={query}
-                onChange={setQuery}
-                placeholder="搜索参数 key 或名称"
-                className="sm:max-w-sm"
-              />
-              <div className="flex flex-wrap items-center gap-4">
-                <label className="flex cursor-pointer items-center gap-2 text-[12px] text-muted">
-                  <Switch checked={dirtyOnly} onCheckedChange={setDirtyOnly} label="只看已修改" />
-                  只看已修改
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 text-[12px] text-muted">
-                  <Switch checked={showAdvanced} onCheckedChange={setShowAdvanced} label="显示高级参数" />
-                  显示高级参数
-                </label>
-                <div className="flex max-w-full flex-wrap items-center gap-1.5">
-                  {visibleGroups.map((group) => (
-                    <button
-                      key={group.id}
-                      type="button"
-                      onClick={() => {
-                        const node = document.getElementById(`group-${group.id}`);
-                        node?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                      }}
-                      className="shrink-0 rounded-lg border border-line px-2.5 py-1 text-[11.5px] text-muted transition-colors hover:border-line-strong hover:text-fg"
-                    >
-                      {group.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <p className="mt-3 text-[11.5px] text-faint">
-              共 {formatNumber(items.length)} 项参数 · 常用 {formatNumber(commonCount)} 项
-              {showAll
-                ? q
-                  ? ' · 搜索包含全部参数'
-                  : dirtyOnly
-                    ? ' · 只看已修改（含高级）'
-                    : ' · 显示全部参数'
-                : ' · 默认仅显示常用项'}
-              {dirtyItems.length > 0 ? ` · ${dirtyItems.length} 项未保存` : ''}
-            </p>
-          </Card>
-
-          {visibleGroups.length === 0 ? (
-            <Card>
-              <EmptyState
-                icon={SlidersHorizontal}
-                title={dirtyOnly ? '没有已修改的参数' : '没有匹配的参数'}
-                description={dirtyOnly ? '修改任意参数后会出现在这里。' : '换个关键词，或清空筛选。'}
-                action={
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => {
-                      setQuery('');
-                      setDirtyOnly(false);
-                    }}
-                  >
-                    清除筛选
-                  </Button>
-                }
-              />
-            </Card>
-          ) : (
-            <div className="space-y-4">
-              {visibleGroups.map((group) => {
-                const isCollapsed = collapsed[group.id] ?? false;
-                const groupDirty = group.items.filter(isDirty).length;
-                return (
-                  <Card key={group.id} id={`group-${group.id}`} className="scroll-mt-24 overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setCollapsed((prev) => ({ ...prev, [group.id]: !(prev[group.id] ?? false) }))
-                      }
-                      aria-expanded={!isCollapsed}
-                      className="flex w-full items-start justify-between gap-3 border-b border-line px-5 py-4 text-left transition-colors hover:bg-surface-2"
-                    >
-                      <div className="min-w-0">
-                        <h2 className="flex flex-wrap items-center gap-2 text-[14px] font-semibold text-fg">
-                          {group.label}
-                          <Badge>{group.items.length} 项</Badge>
-                          {groupDirty > 0 ? <Badge tone="blue">{groupDirty} 项未保存</Badge> : null}
-                        </h2>
-                        {group.desc ? (
-                          <p className="mt-1 text-[12px] leading-5 text-muted">{group.desc}</p>
-                        ) : null}
-                      </div>
-                      <ChevronDown
-                        className={cn(
-                          'mt-1 h-4 w-4 shrink-0 text-faint transition-transform',
-                          isCollapsed && '-rotate-90',
-                        )}
-                        aria-hidden
-                      />
-                    </button>
-                    {isCollapsed
-                      ? null
-                      : group.items.map((item) => (
-                          <SettingRow
-                            key={item.key}
-                            item={item}
-                            value={valueOf(item)}
-                            dirty={isDirty(item)}
-                            error={errors[item.key]}
-                            onChange={(value) => setDraft(item, value)}
-                            onResetDefault={() => setDraft(item, item.default)}
-                          />
-                        ))}
-                  </Card>
-                );
-              })}
-            </div>
-          )}
-
-          <Card className="mt-4 flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-[13px] font-medium text-fg">首页快速开始</p>
-              <p className="mt-0.5 text-[11.5px] leading-5 text-muted">
-                在概览页显示初始化步骤清单；关闭后可在这里重新打开。
-              </p>
-            </div>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                setOnboardingDismissed(false);
-                toast.success('已重新显示快速开始', '回到概览页即可看到');
-              }}
-            >
-              重新显示
-            </Button>
-          </Card>
-
-          {dirtyItems.length > 0 ? (
-            <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 shadow-pop backdrop-blur md:left-64">
-              <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-3 px-4 py-3 md:px-8">
-                <p className="text-[12px] text-muted">
-                  <span className="font-medium text-fg">{dirtyItems.length}</span> 项未保存
-                </p>
-                <div className="flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      setDrafts({});
-                      setErrors({});
-                    }}
-                    disabled={saving}
-                  >
-                    放弃修改
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    loading={saving}
-                    onClick={onSaveClick}
-                    icon={<Save className="h-3.5 w-3.5" />}
-                  >
-                    保存更改
-                  </Button>
-                </div>
-              </div>
-            </div>
-          ) : null}
-        </>
-      )}
-
-      <ConfirmDialog
-        open={confirmDanger}
-        onOpenChange={setConfirmDanger}
-        title="保存危险参数？"
-        description="以下参数会立即影响在线流量，请确认取值正确后再保存。"
-        confirmLabel="确认保存"
-        loading={saving}
-        danger={false}
-        onConfirm={() => {
-          setConfirmDanger(false);
-          void saveAll();
-        }}
-      />
-
-      <ConfirmDialog
-        open={confirmReset}
-        onOpenChange={setConfirmReset}
-        title="重置全部配置？"
-        description="所有参数都会恢复默认值（环境变量与面板修改都会被重置）。"
-        confirmLabel="重置全部"
-        loading={resetting}
-        onConfirm={() => void resetAll()}
-      />
+      </>}
+      {dirtyItems.length > 0 && tab === 'runtime' ? <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 shadow-pop backdrop-blur md:left-64"><div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-4 sm:px-6 md:px-8"><div className="flex min-w-0 items-center gap-2.5"><span className="hidden h-8 w-8 items-center justify-center rounded-lg bg-accent-50 text-accent sm:flex"><Save className="h-4 w-4" /></span><p className="text-[12px] font-semibold text-fg">{dirtyItems.length} 项未保存<span className="mt-0.5 hidden text-[10.5px] font-normal text-faint sm:block">保存后统一应用到服务端</span></p></div><div className="flex items-center gap-2"><Button size="sm" variant="ghost" disabled={saving || resetting} onClick={() => { setDrafts({}); setErrors({}); }}>放弃修改</Button><Button size="sm" variant="primary" loading={saving} disabled={resetting} onClick={() => dirtyItems.some((item) => item.danger) ? setConfirmDanger(true) : void saveAll()} icon={<Save className="h-3.5 w-3.5" />}>保存更改</Button></div></div></div> : null}
+      <ConfirmDialog open={confirmDanger} onOpenChange={setConfirmDanger} title={<span className="flex items-center gap-2"><AlertTriangle className="h-5 w-5 text-warn" />保存高风险配置？</span>} description={`本次更改包含：${dirtyItems.filter((item) => item.danger).map((item) => item.label).join('、')}。这些配置可能影响在线流量，请确认取值。`} confirmLabel="确认保存" danger={false} loading={saving} onConfirm={() => { setConfirmDanger(false); void saveAll(); }} />
+      <ConfirmDialog open={confirmReset} onOpenChange={setConfirmReset} title="清除面板配置覆盖？" description="将重置非危险配置的面板修改，重新使用环境变量或默认值。尚未保存的草稿也会清除，危险参数保持不变。" confirmLabel="确认重置" loading={resetting} onConfirm={() => void resetAll()} />
+      <ConfirmDialog open={Boolean(resetItem)} onOpenChange={(open) => { if (!open) setResetItem(null); }} title="清除此项面板覆盖？" description={`「${resetItem?.label ?? ''}」将使用环境变量或默认值，此项未保存的草稿也会清除。其他参数不受影响。`} confirmLabel="清除覆盖" danger={Boolean(resetItem?.danger)} loading={resetting} onConfirm={() => { if (resetItem) void resetAll(resetItem); }} />
     </div>
   );
 }

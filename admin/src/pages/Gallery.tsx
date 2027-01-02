@@ -1,21 +1,22 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ExternalLink, Images, RefreshCw, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDown, ExternalLink, Images, RefreshCw, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { api, errorMessage, type ImageAsset, type ImageDedupeResult } from '@/lib/api';
-import { formatBytes, formatDateTime, formatNumber, formatRelative } from '@/lib/format';
+import { formatBytes, formatDateTime, formatNumber } from '@/lib/format';
 import { useAsync } from '@/lib/hooks';
 import { useToast } from '@/lib/toast';
+import { GalleryImageSkeleton, GalleryImageTile } from '@/components/GalleryImageTile';
 import {
   Badge,
   Button,
   Card,
   ConfirmDialog,
+  CopyButton,
   EmptyState,
   ErrorState,
   Label,
   Modal,
   PageHeader,
   Select,
-  Skeleton,
   Tabs,
 } from '@/components/kit';
 
@@ -46,6 +47,15 @@ export default function GalleryPage() {
   const [cleanupOpen, setCleanupOpen] = useState(false);
   const [checkingCleanup, setCheckingCleanup] = useState(false);
   const [cleaning, setCleaning] = useState(false);
+  const requestVersion = useRef(0);
+  const loadMoreController = useRef<AbortController | null>(null);
+  const cancelLoadMore = useCallback(() => {
+    requestVersion.current += 1;
+    loadMoreController.current?.abort();
+    loadMoreController.current = null;
+    setLoadingMore(false);
+    setHasMore(false);
+  }, []);
 
   const images = useAsync(
     (signal) =>
@@ -67,10 +77,15 @@ export default function GalleryPage() {
   const modelsQuery = useAsync((signal) => api.models(signal), []);
 
   useEffect(() => {
+    cancelLoadMore();
     setExtra([]);
     setServerOffset(0);
-    setHasMore(false);
-  }, [range, model, keyId]);
+    return () => {
+      requestVersion.current += 1;
+      loadMoreController.current?.abort();
+      loadMoreController.current = null;
+    };
+  }, [range, model, keyId, cancelLoadMore]);
 
   useEffect(() => {
     if (!images.data) return;
@@ -91,6 +106,14 @@ export default function GalleryPage() {
   }, [images.data, extra]);
 
   const total = images.data?.total ?? 0;
+  const activeFilters = Number(range !== 'all') + Number(Boolean(model)) + Number(Boolean(keyId));
+  const selectImage = useCallback((index: number) => setSelected(items[index] ?? null), [items]);
+  const clearFilters = () => {
+    cancelLoadMore();
+    setModel('');
+    setKeyId('');
+    setRange('all');
+  };
   const keyName = (id: string | number | null) => {
     if (id === null || id === undefined) return '—';
     const found = keysQuery.data?.items.find((key) => key.id === id);
@@ -98,32 +121,44 @@ export default function GalleryPage() {
   };
 
   const reload = () => {
+    cancelLoadMore();
     setExtra([]);
-    setHasMore(false);
     images.reload();
   };
 
   const loadMore = async () => {
-    if (loadingMore || !images.data) return;
+    if (loadingMore || loadMoreController.current || !hasMore || !images.data || images.refreshing) return;
+    const version = requestVersion.current;
+    const controller = new AbortController();
+    loadMoreController.current = controller;
     setLoadingMore(true);
     try {
-      const result = await api.images({
-        limit: PAGE_SIZE,
-        offset: serverOffset,
-        key_id: keyId || undefined,
-        model: model || undefined,
-        from: RANGES.find((item) => item.id === range)?.ms
-          ? Date.now() - (RANGES.find((item) => item.id === range)?.ms ?? 0)
-          : undefined,
-      });
+      const result = await api.images(
+        {
+          limit: PAGE_SIZE,
+          offset: serverOffset,
+          key_id: keyId || undefined,
+          model: model || undefined,
+          from: RANGES.find((item) => item.id === range)?.ms
+            ? Date.now() - (RANGES.find((item) => item.id === range)?.ms ?? 0)
+            : undefined,
+        },
+        controller.signal,
+      );
+      if (controller.signal.aborted || version !== requestVersion.current) return;
       setExtra((prev) => [...prev, ...result.items]);
       const nextOffset = serverOffset + result.items.length;
       setServerOffset(nextOffset);
       setHasMore(result.items.length > 0 && nextOffset < total);
     } catch (err) {
-      toast.error('加载更多失败', errorMessage(err));
+      if (!controller.signal.aborted && version === requestVersion.current) {
+        toast.error('加载更多失败', errorMessage(err));
+      }
     } finally {
-      setLoadingMore(false);
+      if (loadMoreController.current === controller) {
+        loadMoreController.current = null;
+        setLoadingMore(false);
+      }
     }
   };
 
@@ -134,6 +169,7 @@ export default function GalleryPage() {
       await api.deleteImage(pendingDelete.id);
       toast.success('图片已删除', pendingDelete.file);
       setPendingDelete(null);
+      cancelLoadMore();
       setExtra((prev) => prev.filter((item) => item.id !== pendingDelete.id));
       images.reload();
     } catch (err) {
@@ -186,21 +222,21 @@ export default function GalleryPage() {
   return (
     <div>
       <PageHeader
+        eyebrow="CREATIVE LIBRARY"
         title="图片画廊"
-        description="生成图片与元数据；点击图片查看详情，原图可下载或删除。"
+        description="留住每一次灵感。浏览生成图像、回看提示词，让作品井然有序。"
         actions={
           <>
             <a
               href="/"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-accent px-4 text-[13px] font-medium text-accent-fg shadow-sm transition-colors hover:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
             >
               公开画廊
               <ExternalLink className="h-3.5 w-3.5" aria-hidden />
             </a>
             <Button
-              size="sm"
               variant="secondary"
               loading={images.refreshing}
               onClick={reload}
@@ -209,7 +245,6 @@ export default function GalleryPage() {
               刷新
             </Button>
             <Button
-              size="sm"
               variant="secondary"
               loading={checkingCleanup}
               onClick={previewCleanup}
@@ -222,23 +257,60 @@ export default function GalleryPage() {
         }
       />
 
-      <Card className="mb-4">
-        <div className="flex flex-col gap-4 p-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <p className="mb-2 text-[12px] font-medium text-muted">时间范围</p>
+      <Card className="mb-7 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line bg-accent-50/40 px-5 py-5 sm:px-6">
+          <div className="flex items-center gap-4">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-accent/15 bg-surface text-accent shadow-sm">
+              <Images className="h-5 w-5" strokeWidth={1.75} aria-hidden />
+            </span>
+            <div>
+              <p className="text-[11px] font-medium text-muted">当前图片库</p>
+              <p className="mt-1 flex items-baseline gap-2">
+                <span className="nums text-[28px] font-semibold leading-none tracking-tight text-fg">
+                  {formatNumber(total)}
+                </span>
+                <span className="text-[12px] text-muted">张图片</span>
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-6 text-[12px]">
+            <div>
+              <p className="text-[11px] text-muted">已载入</p>
+              <p className="nums mt-1 font-semibold text-fg">{formatNumber(items.length)} 张</p>
+            </div>
+            <span className="h-8 w-px bg-line" aria-hidden />
+            <div>
+              <p className="text-[11px] text-muted">时间范围</p>
+              <p className="mt-1 font-medium text-fg">{RANGES.find((item) => item.id === range)?.label}</p>
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-col gap-5 p-5 sm:p-6 xl:flex-row xl:items-end xl:justify-between">
+          <div className="min-w-0" role="group" aria-label="按时间范围筛选图片">
+            <p className="mb-2.5 flex items-center gap-1.5 text-[12px] font-medium text-fg">
+              <SlidersHorizontal className="h-3.5 w-3.5 text-muted" aria-hidden />
+              筛选作品
+            </p>
             <Tabs
               items={RANGES.map((item) => ({ id: item.id, label: item.label }))}
               value={range}
-              onChange={(value) => setRange(value as Range)}
+              onChange={(value) => {
+                if (value === range) return;
+                cancelLoadMore();
+                setRange(value as Range);
+              }}
             />
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:w-[440px]">
-            <div>
+          <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 xl:w-[400px] xl:shrink-0">
+            <div className="min-w-0">
               <Label htmlFor="gallery-model">模型</Label>
               <Select
                 id="gallery-model"
                 value={model}
-                onChange={(event) => setModel(event.target.value)}
+                onChange={(event) => {
+                  cancelLoadMore();
+                  setModel(event.target.value);
+                }}
               >
                 <option value="">全部模型</option>
                 {(modelsQuery.data?.items ?? []).map((item) => (
@@ -248,12 +320,15 @@ export default function GalleryPage() {
                 ))}
               </Select>
             </div>
-            <div>
+            <div className="min-w-0">
               <Label htmlFor="gallery-key">API 密钥</Label>
               <Select
                 id="gallery-key"
                 value={keyId}
-                onChange={(event) => setKeyId(event.target.value)}
+                onChange={(event) => {
+                  cancelLoadMore();
+                  setKeyId(event.target.value);
+                }}
               >
                 <option value="">全部密钥</option>
                 {(keysQuery.data?.items ?? []).map((item) => (
@@ -265,88 +340,81 @@ export default function GalleryPage() {
             </div>
           </div>
         </div>
-        <div className="flex items-center justify-between border-t border-line px-4 py-2.5 text-[11.5px] text-faint">
-          <span>
+        <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-2.5 text-[11.5px] text-muted sm:px-6">
+          <span role="status" aria-live="polite">
+            {activeFilters > 0 ? `已应用 ${activeFilters} 项筛选 · ` : ''}
             共 {formatNumber(total)} 张图片{items.length > 0 ? `，已显示 ${formatNumber(items.length)} 张` : ''}
           </span>
-          {(model || keyId || range !== 'all') && (
-            <button
-              type="button"
-              onClick={() => {
-                setModel('');
-                setKeyId('');
-                setRange('all');
-              }}
-              className="text-muted hover:text-fg"
-            >
+          {activeFilters > 0 ? (
+            <Button size="sm" variant="ghost" onClick={clearFilters}>
               清除筛选
-            </button>
+            </Button>
+          ) : (
+            <span className="text-faint">点击图片，查看完整创作信息</span>
           )}
         </div>
       </Card>
+
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h2 className="flex items-center gap-2 text-[14px] font-semibold text-fg">
+          作品一览
+          <span className="h-1 w-1 rounded-full bg-accent" aria-hidden />
+          <span className="nums text-[12px] font-normal text-muted">{formatNumber(items.length)}</span>
+        </h2>
+        <p className="text-[11.5px] text-faint">图像 · 提示词 · 元数据</p>
+      </div>
 
       {images.status === 'error' && !images.data ? (
         <Card>
           <ErrorState title="图片列表加载失败" error={images.error} onRetry={reload} />
         </Card>
       ) : images.status === 'loading' && !images.data ? (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
+        <div className="columns-1 gap-5 min-[420px]:columns-2 lg:columns-3 2xl:columns-4" role="status" aria-label="正在加载图片">
           {Array.from({ length: 8 }).map((_, index) => (
-            <div key={index} className="card overflow-hidden">
-              <Skeleton className="aspect-square w-full rounded-none" />
-              <div className="space-y-2 p-3">
-                <Skeleton className="h-3 w-3/4" />
-                <Skeleton className="h-3 w-1/2" />
-              </div>
-            </div>
+            <GalleryImageSkeleton key={index} index={index} />
           ))}
         </div>
       ) : items.length === 0 ? (
         <Card>
           <EmptyState
             icon={Images}
-            title="还没有图片"
-            description="生成图片后会自动保存到本地画廊；如果在配置中心开启了对象存储，还会同步转存一份。"
+            title={activeFilters > 0 ? '没有找到匹配的图片' : '还没有图片'}
+            description={activeFilters > 0
+              ? '试试调整时间范围、模型或 API 密钥，寻找更多作品。'
+              : '生成图片后会自动保存到本地画廊；如果在配置中心开启了对象存储，还会同步转存一份。'}
+            action={activeFilters > 0 ? <Button onClick={clearFilters}>清除筛选</Button> : undefined}
           />
         </Card>
       ) : (
         <>
-          <div className="columns-2 gap-4 sm:columns-3 xl:columns-4">
-            {items.map((item) => (
-              <figure key={item.id} className="mb-4 break-inside-avoid">
-                <button
-                  type="button"
-                  onClick={() => setSelected(item)}
-                  className="group block w-full overflow-hidden rounded-xl border border-line bg-surface-2 shadow-card"
-                  aria-label={`查看图片：${item.prompt || item.file}`}
-                >
-                  <img
-                    src={api.imageRawUrl(item.id)}
-                    alt={item.prompt || item.file}
-                    loading="lazy"
-                    decoding="async"
-                    className="w-full transition-transform duration-200 group-hover:scale-[1.01]"
-                  />
-                </button>
-                <figcaption className="mt-2 px-0.5">
-                  <p className="line-clamp-2 text-[12px] leading-5 text-fg">
-                    {item.prompt || '（无提示词）'}
-                  </p>
-                  <p className="mt-1 truncate text-[11px] text-faint">
-                    {item.model || '未知模型'} · {formatRelative(item.created_at)}
-                  </p>
-                </figcaption>
-              </figure>
+          <div className="columns-1 gap-5 min-[420px]:columns-2 lg:columns-3 2xl:columns-4" aria-busy={images.refreshing}>
+            {items.map((item, index) => (
+              <GalleryImageTile
+                key={item.id}
+                image={item}
+                src={api.imageRawUrl(item.id)}
+                index={index}
+                onSelect={selectImage}
+              />
             ))}
           </div>
 
-          {hasMore ? (
-            <div className="mt-4 flex justify-center">
-              <Button variant="secondary" loading={loadingMore} onClick={() => void loadMore()}>
+          <div className="mt-5 flex flex-col items-center gap-3 border-t border-line pt-7">
+            {hasMore ? (
+              <Button
+                size="lg"
+                variant="secondary"
+                loading={loadingMore}
+                onClick={() => void loadMore()}
+                icon={<ArrowDown className="h-4 w-4" />}
+              >
                 加载更多
               </Button>
-            </div>
-          ) : null}
+            ) : null}
+            <p className="text-[11.5px] text-faint" role="status" aria-live="polite">
+              {hasMore ? `已显示 ${formatNumber(items.length)} / ${formatNumber(total)} 张图片` : `已展示全部 ${formatNumber(items.length)} 张图片`}
+            </p>
+          </div>
         </>
       )}
 
@@ -365,7 +433,7 @@ export default function GalleryPage() {
                 href={api.imageRawUrl(selected.id)}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3.5 text-[13px] font-medium text-fg transition-colors hover:bg-surface-2"
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-[13px] font-medium text-accent-fg transition-colors hover:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2"
               >
                 打开原图
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden />
@@ -385,21 +453,27 @@ export default function GalleryPage() {
         }
       >
         {selected ? (
-          <div className="space-y-4">
-            <div className="overflow-hidden rounded-xl border border-line bg-surface-2">
+          <div className="space-y-5">
+            <div className="flex min-h-40 items-center justify-center overflow-hidden rounded-2xl border border-line bg-bg p-2">
               <img
                 src={api.imageRawUrl(selected.id)}
                 alt={selected.prompt || selected.file}
-                className="mx-auto max-h-[52vh] w-auto"
+                width={selected.width || undefined}
+                height={selected.height || undefined}
+                decoding="async"
+                className="mx-auto max-h-[52vh] w-auto max-w-full rounded-xl object-contain"
               />
             </div>
-            <div>
-              <p className="text-[11.5px] text-faint">提示词</p>
-              <p className="mt-1 whitespace-pre-wrap break-words text-[13px] leading-6 text-fg">
+            <div className="rounded-2xl border border-line bg-surface-2 px-4 pb-4 pt-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-[12px] font-semibold text-muted">提示词</h3>
+                {selected.prompt ? <CopyButton text={selected.prompt} label="复制提示词" /> : null}
+              </div>
+              <p className="mt-2 whitespace-pre-wrap break-words text-[13px] leading-6 text-fg">
                 {selected.prompt || '（无）'}
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-x-6 gap-y-2 rounded-xl border border-line bg-surface-2 px-3.5 py-3 text-[12px] sm:grid-cols-3">
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-4 px-1 text-[12px] sm:grid-cols-3">
               {[
                 ['模型', selected.model || '—'],
                 ['尺寸', selected.width && selected.height ? `${selected.width} × ${selected.height}` : '—'],
@@ -409,13 +483,13 @@ export default function GalleryPage() {
                 ['格式', selected.mime || '—'],
               ].map(([label, value]) => (
                 <div key={String(label)}>
-                  <p className="text-[11px] text-faint">{label}</p>
-                  <p className="mt-0.5 truncate text-fg">{value}</p>
+                  <dt className="text-[11px] text-muted">{label}</dt>
+                  <dd className="mt-1 truncate font-medium text-fg" title={String(value)}>{value}</dd>
                 </div>
               ))}
-            </div>
+            </dl>
             <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-faint">
-              <Badge>{selected.file}</Badge>
+              <Badge className="max-w-full"><span className="truncate">{selected.file}</span></Badge>
               {selected.object_url ? (
                 <a
                   href={selected.object_url}

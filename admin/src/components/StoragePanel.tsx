@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -61,6 +61,8 @@ export function StoragePanel() {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<StorageTestResult | null>(null);
+  const [advanced, setAdvanced] = useState(false);
+  const dirty = useMemo(() => Boolean(form && storage.data && JSON.stringify(form) !== JSON.stringify(formFrom(storage.data))), [form, storage.data]);
 
   useEffect(() => {
     if (storage.data) setForm(formFrom(storage.data));
@@ -71,13 +73,13 @@ export function StoragePanel() {
   };
 
   const save = async () => {
-    if (!form) return;
+    if (!form || saving) return;
     if (form.enabled) {
       const missing: string[] = [];
       if (!form.endpoint.trim()) missing.push('Endpoint');
       if (!form.bucket.trim()) missing.push('Bucket');
       if (!form.accessKeyId.trim()) missing.push('Access Key ID');
-      if (!form.secretAccessKey && !storage.data?.hasSecret && !form.clearSecret) missing.push('Secret Access Key');
+      if (!form.secretAccessKey && (!storage.data?.hasSecret || form.clearSecret)) missing.push('Secret Access Key');
       if (missing.length > 0) {
         toast.error('配置不完整', `请填写：${missing.join('、')}`);
         return;
@@ -114,6 +116,7 @@ export function StoragePanel() {
   };
 
   const test = async () => {
+    if (testing) return;
     setTesting(true);
     setTestResult(null);
     try {
@@ -145,9 +148,10 @@ export function StoragePanel() {
           对象存储
           {storage.data?.enabled ? <Badge tone="green">已开启</Badge> : <Badge>未开启</Badge>}
           {storage.data?.enabled && !configured ? <Badge tone="amber">待补全配置</Badge> : null}
+          {dirty ? <Badge tone="blue">未保存</Badge> : null}
         </span>
       }
-      description="生成图片先落本地画廊，再转存到 S3 兼容对象存储（AWS S3 / Cloudflare R2 / MinIO 等）；API 响应里的 url 会优先返回对象存储公网地址。"
+      description="连接 S3、Cloudflare R2 或 MinIO。图片仍会进入本地画廊，API 优先返回对象存储公网地址。"
       actions={
         <>
           <Button
@@ -156,7 +160,8 @@ export function StoragePanel() {
             loading={testing}
             onClick={() => void test()}
             icon={<HardDriveUpload className="h-3.5 w-3.5" />}
-            disabled={!storage.data}
+            disabled={!storage.data || dirty || saving}
+            title={dirty ? '请先保存配置再测试' : undefined}
           >
             测试上传
           </Button>
@@ -165,7 +170,7 @@ export function StoragePanel() {
             variant="primary"
             loading={saving}
             onClick={() => void save()}
-            disabled={!form}
+            disabled={!form || !dirty || testing}
           >
             保存配置
           </Button>
@@ -184,7 +189,7 @@ export function StoragePanel() {
           ))}
         </div>
       ) : (
-        <div className="space-y-5">
+        <fieldset disabled={saving} className="min-w-0 space-y-5 border-0 p-0">
           {storage.data?.enabled && !configured ? (
             <div className="flex items-start gap-2.5 rounded-lg border border-warn/25 bg-warn-soft px-3.5 py-2.5 text-[12px] leading-5 text-warn">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
@@ -298,7 +303,7 @@ export function StoragePanel() {
               </p>
             </div>
 
-            <div>
+            <div className={advanced ? undefined : 'hidden'}>
               <Label htmlFor="storage-prefix">对象 Key 前缀</Label>
               <Input
                 id="storage-prefix"
@@ -309,7 +314,7 @@ export function StoragePanel() {
               />
             </div>
 
-            <div>
+            <div className={advanced ? undefined : 'hidden'}>
               <Label htmlFor="storage-cache">Cache-Control</Label>
               <Input
                 id="storage-cache"
@@ -321,7 +326,9 @@ export function StoragePanel() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="flex items-center justify-between border-t border-line pt-4"><div><p className="text-[12px] font-semibold text-fg">高级存储选项</p><p className="mt-1 text-[11px] text-faint">路径风格、对象前缀和上传失败策略。</p></div><Switch checked={advanced} onCheckedChange={setAdvanced} label="显示高级存储选项" /></div>
+
+          <div className={advanced ? 'grid grid-cols-1 gap-3 md:grid-cols-2' : 'hidden'}>
             <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-line bg-surface-2 px-3.5 py-3">
               <span>
                 <span className="block text-[12.5px] font-medium text-fg">Path Style 访问</span>
@@ -382,7 +389,7 @@ export function StoragePanel() {
             「测试上传」会使用已保存的配置写入一张 1×1 测试图片并立即探测公网地址；修改字段后请先点「保存配置」再测试。
             对象存储读取权限需在存储侧设为公开可读（或绑定 CDN 域名）。
           </p>
-        </div>
+        </fieldset>
       )}
     </Section>
   );

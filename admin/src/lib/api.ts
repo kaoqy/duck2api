@@ -247,14 +247,19 @@ export interface SettingItem {
   label: string;
   danger?: boolean;
   restart?: boolean;
-  live?: boolean;
-  env?: boolean;
+  live?: boolean | string;
+  env?: boolean | string;
   source?: 'default' | 'env' | 'db' | 'runtime' | string;
   values?: string[];
   /** 新接口的枚举值别名，与 values 二选一 */
   enumValues?: string[] | null;
   /** 一行说明（新接口提供）：这条配置在做什么 / 改动的影响 */
   hint?: string | null;
+  description?: string | null;
+  /** Optional server hints; older metadata remains supported. */
+  common?: boolean;
+  advanced?: boolean;
+  required?: boolean;
 }
 
 export interface SettingsResponse {

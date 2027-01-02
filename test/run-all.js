@@ -22,6 +22,10 @@ const out = (line) => process.stdout.write(`${line}\n`);
 
 const SUITES = [
   { name: 'queue（公平调度/超时/双通道）', file: 'test/queue.test.js', kind: 'node-test' },
+  { name: 'resource-broker（全局出口租约/回收/硬上限）', file: 'test/resource-broker.test.js', kind: 'node-test' },
+  { name: 'cluster-capacity（跨 worker 公平调度/IPC恢复）', file: 'test/cluster-capacity.test.js', kind: 'node-test' },
+  { name: 'hotpath（延后批写/日志环/指标）', file: 'test/hotpath.test.js', kind: 'node-test' },
+  { name: 'performance-config（默认值/兼容别名/共享配额）', file: 'test/performance-config.test.js', kind: 'node-test' },
   { name: 'breaker（熔断/半开/窗口）', file: 'test/breaker.test.js', kind: 'node-test' },
   { name: 'db（SQLite/迁移/批处理写）', file: 'test/db.test.js', kind: 'node-test' },
   { name: 'auth（密码/会话/限流/多密钥）', file: 'test/auth.test.js', kind: 'node-test' },

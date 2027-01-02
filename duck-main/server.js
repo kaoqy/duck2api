@@ -25,6 +25,9 @@ const { metrics } = require('./src/observability/metrics');
 const { openDatabase, closeDatabase, db } = require('./src/db');
 const repo = require('./src/db/repo');
 const { Scheduler } = require('./src/queue/scheduler');
+const { ClusterClient, ClusterScheduler, ClusterCoordinator } = require('./src/queue/cluster');
+const { ResourceBroker } = require('./src/queue/resource-broker');
+const { runWithContext } = require('./src/queue/context');
 const { CircuitBreaker } = require('./src/upstream/breaker');
 const { createV1Router, createPublicFilesRouter } = require('./src/routes/v1');
 const { createSystemRouters } = require('./src/routes/system');
@@ -91,6 +94,7 @@ function createLegacyRunner(cfg, legacyKeyInfo) {
 /** 可观测的上游包装：把内层 runner 的调用累计到会话指标上。 */
 function instrumentRunner(runner) {
   return {
+    get handlesRetries() { return runner.handlesRetries === true; },
     chat(params) {
       return runner.chat(params);
     },
@@ -121,7 +125,7 @@ async function start() {
     logger.info('[boot] worker starting', { pid: process.pid, worker: cluster.worker.id });
   }
 
-  const cfg = config.get();
+  let cfg = config.get();
   logger.info('[boot] config loaded', {
     envFile: boot.loaded ? boot.envFile : 'none',
     env: cfg.env,
@@ -137,6 +141,8 @@ async function start() {
     busyTimeoutMs: cfg.values.db.busyTimeoutMs,
     flushMs: cfg.values.db.flushMs,
     flushRows: cfg.values.db.flushRows,
+    deferThresholdFlush: true,
+    sharedQuotas: cluster.isWorker && cfg.workers > 1,
     logger,
   });
   // setting 表覆盖默认值（后台设置页持久化在这里）
@@ -146,6 +152,8 @@ async function start() {
   } catch (error) {
     logger.error('[boot] failed to load settings from db', { error: error.message });
   }
+  cfg = config.get();
+  db.configure({ flushMs: cfg.db.flushMs, flushRows: cfg.db.flushRows });
   // 记录“旧版双写图片”的截止时间：之后生成的图片按新逻辑只保存最终图，
   // 后台的一次性清理只用这个时间点之前的行，避免误删新数据。
   try {
@@ -167,7 +175,16 @@ async function start() {
 
   /* ------------------------------ 核心组件 ------------------------------ */
   const healthState = { draining: false };
-  const scheduler = new Scheduler({ config, logger });
+  const clusterClient = cluster.isWorker && cfg.workers > 1 ? new ClusterClient({ config }) : null;
+  const localResources = clusterClient ? null : new ResourceBroker({ config });
+  let leaseSeq = 0;
+  const capacity = clusterClient || {
+    resources: (entries) => localResources.update('local', entries),
+    updateResource: (entry) => localResources.updateOne('local', entry),
+    acquire: (options) => localResources.acquire({ ...options, owner: 'local', id: String(++leaseSeq), allowCooling: true }),
+    get resourceSnapshot() { return localResources.snapshot(); },
+  };
+  const scheduler = clusterClient ? new ClusterScheduler({ config, client: clusterClient }) : new Scheduler({ config, logger });
   const breaker = new CircuitBreaker({ config, name: 'upstream', logger });
 
   // 上游：优先 socks 分流管理器；不可用则回退旧 croxy 网页会话
@@ -183,6 +200,8 @@ async function start() {
       logger,
       fallback: legacy.runner,
       onFallback: () => legacy.runner,
+      capacity,
+      managedConfig: true,
     });
     await proxyManager.init();
     runner = instrumentRunner(proxyManager);
@@ -193,6 +212,7 @@ async function start() {
       error: error.message,
     });
   }
+  scheduler.beforeTask = (ctx) => proxyManager?.reserveFirst({ signal: ctx.signal, timeoutMs: ctx.remainingMs() });
 
   // 代理订阅：后台按订阅的 interval 自动拉取并写入 proxy_node。
   // 多 worker 时只有 worker 1 负责后台拉取，避免重复请求订阅 URL；
@@ -224,22 +244,32 @@ async function start() {
   // 配置热生效：后台设置页 PATCH 后立即作用于调度器（并发/队列上限）与上游管理器
   // （节点、选路策略、探测参数）。注意 pool.size / pool.spare 是启动期构造参数，
   // 标注为"重启生效"，这里不做虚假热更新。
-  config.onChange((next) => {
+  let configApply = null;
+  const unsubscribeConfig = config.onChange((next) => {
     try {
       scheduler.applyConfig();
     } catch (error) {
       logger.warn('[config] scheduler.applyConfig failed', { error: error.message });
     }
     try {
-      proxyManager?.applyConfig?.();
+      localResources?.applyConfig();
+      db.configure({ flushMs: next.db.flushMs, flushRows: next.db.flushRows });
     } catch (error) {
-      logger.warn('[config] proxy.applyConfig failed', { error: error.message });
+      logger.warn('[config] capacity/writer apply failed', { error: error.message });
     }
     try {
       retention.refresh();
     } catch (error) {
       logger.warn('[config] retention refresh failed', { error: error.message });
     }
+    app.set('trust proxy', next.trustProxy);
+    if (configApply) return;
+    configApply = setImmediate(() => {
+      configApply = null;
+      try { proxyManager?.applyConfig?.(); } catch (error) {
+        logger.warn('[config] proxy.applyConfig failed', { error: error.message });
+      }
+    });
   });
 
   /* -------------------------------- 应用 -------------------------------- */
@@ -249,11 +279,11 @@ async function start() {
 
   // CORS（保持旧行为：默认 *）
   app.use((req, res, next) => {
-    res.set('Access-Control-Allow-Origin', cfg.corsOrigin);
+    res.set('Access-Control-Allow-Origin', config.get().corsOrigin);
     res.set('Access-Control-Allow-Headers', 'content-type, authorization, x-api-key, x-prompt');
     res.set('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
-    next();
+    runWithContext({ proxyId: null, upstreamAcquired: false }, next);
   });
   app.use(express.json({ limit: '60mb' }));
   app.use(express.raw({ type: ['image/*', 'application/octet-stream'], limit: '60mb' }));
@@ -279,7 +309,7 @@ async function start() {
     next();
   });
 
-  const system = createSystemRouters({ config, scheduler, breaker, pool, db, proxyManager, healthState, startedAt: Date.now() });
+  const system = createSystemRouters({ config, scheduler, breaker, pool, db, proxyManager, healthState, capacity, startedAt: Date.now() });
 
   // 1) 公开探针 + 公开图片（文件名不可枚举；配置中心可关闭免鉴权）
   app.use(system.publicRouter);
@@ -384,6 +414,9 @@ async function start() {
   server.headersTimeout = 30000;
   server.requestTimeout = 0; // 长流式请求不受此限制（超时由超时矩阵逐段控制）
   server.keepAliveTimeout = 65000;
+  server.keepAliveTimeoutBuffer = 1000;
+  server.maxRequestsPerSocket = 0;
+  server.on('connection', (socket) => { socket.setNoDelay(true); socket.setKeepAlive(true, 30000); });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(cfg.port, cfg.host, () => {
@@ -417,7 +450,7 @@ async function start() {
   // 预热：先把上游会话/代理池跑起来，减少第一个请求的冷启动抖动
   (async () => {
     try {
-      if (proxyManager) await proxyManager.warm?.();
+      if (proxyManager && (proxyManager.mode === 'socks' || cfg.webPrewarm)) await proxyManager.warm?.();
       else if (legacy.pool && cfg.webPrewarm) await legacy.pool.warm();
     } catch (error) {
       logger.warn('[boot] upstream prewarm failed (will retry lazily)', { error: error.message });
@@ -433,6 +466,10 @@ async function start() {
   async function shutdown(signal, options = {}) {
     if (shuttingDown) return { alreadyShuttingDown: true, exitCode: 0 };
     shuttingDown = true;
+    localResources?.close();
+    clusterClient?.cancelQueued();
+    if (configApply) clearImmediate(configApply);
+    unsubscribeConfig();
     const started = Date.now();
     // 1) /readyz 立刻 503，并留一个观察窗口让反代/负载均衡器看到"摘流"，
     //    之后才真正停止接收新连接（需求 §2.7 的顺序：先 503，再停接新连接）。
@@ -494,6 +531,8 @@ async function start() {
     } catch (error) {
       logger.warn('[shutdown] db close failed', { error: error.message });
     }
+    clusterClient?.close();
+    localResources?.close();
 
     const elapsed = Date.now() - started;
     logger.info('[shutdown] done', {
@@ -505,6 +544,11 @@ async function start() {
     if (options.exit !== false) process.exit(0);
     return result;
   }
+
+  if (clusterClient) clusterClient.onUnavailable = () => {
+    healthState.coordinatorUnavailable = true;
+    shutdown('coordinator-disconnected');
+  };
 
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
@@ -535,13 +579,24 @@ async function start() {
 
 function startClusterMaster(cfg) {
   const workers = Math.max(1, cfg.workers);
-  logger.info('[cluster] starting workers', { workers, note: '并发上限为每 worker 之和；DB 写入按 worker 批量落库' });
-  for (let index = 0; index < workers; index += 1) cluster.fork({ WORKER_INDEX: String(index) });
+  // The primary performs migrations/key creation once, then owns only small
+  // admission/lease metadata. SQLite never becomes a per-ticket lock service.
+  openDatabase({ file: cfg.dbFile, busyTimeoutMs: cfg.db.busyTimeoutMs, logger });
+  try { config.loadDbOverrides(repo.settings.all()); } finally { closeDatabase(); }
+  config.resolveLegacyApiKey();
+  const coordinator = new ClusterCoordinator({ config, logger });
+  const fork = (index) => {
+    const worker = cluster.fork({ WORKER_INDEX: String(index) });
+    coordinator.attach(worker);
+  };
+  logger.info('[cluster] starting workers', { workers, scope: 'global', note: 'lane/queue/key limits and proxy leases are instance-wide; bodies/SSE remain in workers' });
+  for (let index = 0; index < workers; index += 1) fork(index);
 
   let shuttingDown = false;
   const shutdown = (signal) => {
     if (shuttingDown) return;
     shuttingDown = true;
+    coordinator.close();
     logger.info('[cluster] shutting down workers', { signal });
     for (const id of Object.keys(cluster.workers)) {
       try {
@@ -565,8 +620,9 @@ function startClusterMaster(cfg) {
   cluster.on('exit', (worker, code, signal) => {
     if (shuttingDown) return;
     logger.error('[cluster] worker died, respawning', { pid: worker.process.pid, code, signal });
-    setTimeout(() => cluster.fork({ WORKER_INDEX: String(worker.id) }), 1000);
+    setTimeout(() => fork(worker.id), 1000);
   });
+  return coordinator;
 }
 
 function autostart() {

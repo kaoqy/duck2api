@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { AlertCircle, Eye, EyeOff } from 'lucide-react';
+import { AlertCircle, ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { ApiError, api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useDocumentTitle } from '@/lib/hooks';
@@ -21,6 +21,11 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [attemptsLeft, setAttemptsLeft] = useState<number | null>(null);
   const [cooldown, setCooldown] = useState(0);
+  const cooldownTimer = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (cooldownTimer.current !== null) window.clearInterval(cooldownTimer.current);
+  }, []);
 
   const fromState = (location.state as { from?: string } | null)?.from;
   const target =
@@ -29,11 +34,13 @@ export default function LoginPage() {
       : '/admin';
 
   const startCooldown = (seconds: number) => {
+    if (cooldownTimer.current !== null) window.clearInterval(cooldownTimer.current);
     setCooldown(seconds);
-    const timer = window.setInterval(() => {
+    cooldownTimer.current = window.setInterval(() => {
       setCooldown((prev) => {
         if (prev <= 1) {
-          window.clearInterval(timer);
+          if (cooldownTimer.current !== null) window.clearInterval(cooldownTimer.current);
+          cooldownTimer.current = null;
           return 0;
         }
         return prev - 1;
@@ -43,6 +50,7 @@ export default function LoginPage() {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy || cooldown > 0) return;
     setSubmitted(true);
     setError(null);
     setAttemptsLeft(null);
@@ -74,12 +82,21 @@ export default function LoginPage() {
   const passwordError = submitted && !password ? '请输入密码' : null;
 
   return (
-    <AuthLayout title="登录控制台" description="使用管理员账号访问 Duck2Api 管理后台。">
-      <form onSubmit={submit} noValidate className="space-y-4">
+    <AuthLayout
+      title="欢迎回来"
+      description="登录 Duck2Api，继续管理你的 AI 网关。"
+      footer={
+        <div className="flex items-start gap-2.5 text-[11.5px] leading-5 text-muted">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden />
+          <p>登录状态保持 7 天。连续登录失败会触发限流，保障管理员账号安全。</p>
+        </div>
+      }
+    >
+      <form onSubmit={submit} noValidate aria-busy={busy} className="space-y-5">
         {error ? (
           <div
             role="alert"
-            className="flex items-start gap-2.5 rounded-lg border border-danger/20 bg-danger-soft px-3 py-2.5 text-[12px] leading-5 text-danger"
+            className="flex items-start gap-3 rounded-xl border border-danger/20 bg-danger-soft px-4 py-3 text-[12px] leading-5 text-danger"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <div>
@@ -100,14 +117,20 @@ export default function LoginPage() {
             id="login-username"
             name="username"
             autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
             autoFocus
+            required
             value={username}
             invalid={Boolean(usernameError)}
+            aria-invalid={Boolean(usernameError)}
+            aria-describedby={usernameError ? 'login-username-error' : undefined}
             onChange={(event) => setUsername(event.target.value)}
-            placeholder="admin"
+            placeholder="输入管理员用户名"
+            className="h-11 rounded-xl"
             disabled={busy}
           />
-          <FieldError>{usernameError}</FieldError>
+          <div id="login-username-error"><FieldError>{usernameError}</FieldError></div>
         </div>
 
         <div>
@@ -120,40 +143,43 @@ export default function LoginPage() {
               name="password"
               type={reveal ? 'text' : 'password'}
               autoComplete="current-password"
+              required
               value={password}
               invalid={Boolean(passwordError)}
+              aria-invalid={Boolean(passwordError)}
+              aria-describedby={passwordError ? 'login-password-error' : undefined}
               onChange={(event) => setPassword(event.target.value)}
               placeholder="请输入密码"
-              className="pr-10"
+              className="h-11 rounded-xl pr-12"
               disabled={busy}
             />
             <button
               type="button"
               onClick={() => setReveal((value) => !value)}
               aria-label={reveal ? '隐藏密码' : '显示密码'}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-faint transition-colors hover:bg-surface-3 hover:text-fg"
+              aria-pressed={reveal}
+              aria-controls="login-password"
+              disabled={busy}
+              className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-3 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 disabled:opacity-50"
             >
-              {reveal ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              {reveal ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
             </button>
           </div>
-          <FieldError>{passwordError}</FieldError>
+          <div id="login-password-error"><FieldError>{passwordError}</FieldError></div>
         </div>
 
         <Button
           type="submit"
           variant="primary"
           size="lg"
-          className="w-full"
+          className="!mt-7 h-11 w-full rounded-xl"
           loading={busy}
           disabled={cooldown > 0}
+          iconRight={<ArrowRight className="h-4 w-4" aria-hidden />}
         >
-          {cooldown > 0 ? `请等待 ${cooldown} 秒` : '登录'}
+          {cooldown > 0 ? `请等待 ${cooldown} 秒` : busy ? '正在安全登录…' : '登录控制台'}
         </Button>
       </form>
-
-      <p className="mt-5 text-center text-[11.5px] leading-5 text-faint">
-        登录状态保持 7 天；连续登录失败会触发限流。
-      </p>
     </AuthLayout>
   );
 }

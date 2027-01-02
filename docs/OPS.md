@@ -317,15 +317,15 @@ api.example.com {
 > **环境变量只是初始默认值**；后台改过的值存在 `setting` 表，优先级更高。
 > 「即时生效」= 改完不用重启（后台保存后立即推给调度器/池）。
 
-### 8.1 可调参数（41 项，全部有默认值）
+### 8.1 可调参数（共70项，以下为主要性能参数，完整项以元数据API为准）
 
 | 变量 | 默认 | 说明 | 生效 |
 |---|---|---|---|
-| `QUEUE_MAX_GLOBAL` | `200` | 全局排队上限（个请求）（1–5000），旧名 `MAX_QUEUE` | 即时生效 |
-| `QUEUE_MAX_PER_KEY` | `16` | 单密钥排队上限（个请求）（1–1000） | 即时生效 |
-| `QUEUE_TIMEOUT_MS` | `30000` | 排队超时（ms）（1000–600000） | 即时生效 |
-| `CHAT_CONCURRENCY` | `8` | chat 并发配额（个请求）（1–256），旧名 `MAX_CONCURRENCY` | 即时生效 |
-| `IMAGE_CONCURRENCY` | `2` | image 并发配额（个请求）（1–64） | 即时生效 |
+| `QUEUE_MAX_GLOBAL` | `1000` | 实例全局排队上限（1–100000），旧名 `MAX_QUEUE` | 即时生效 |
+| `QUEUE_MAX_PER_KEY` | `100` | 实例单密钥排队上限（1–10000） | 即时生效 |
+| `QUEUE_TIMEOUT_MS` | `30000` | 调度+首次出口等待总预算（1000–600000ms） | 即时生效 |
+| `CHAT_CONCURRENCY` | `64` | 实例 chat lane 配额（1–8192），旧名 `MAX_CONCURRENCY` | 即时生效 |
+| `IMAGE_CONCURRENCY` | `8` | 实例 image lane 配额（1–2048） | 即时生效 |
 | `TIMEOUT_CONNECT_MS` | `10000` | 上游连接超时（ms）（500–120000） | 即时生效 |
 | `TIMEOUT_FIRST_BYTE_MS` | `60000` | 上游首字节超时（ms）（1000–600000） | 即时生效 |
 | `TIMEOUT_IDLE_MS` | `60000` | 上游空闲超时（ms）（1000–600000） | 即时生效 |
@@ -333,8 +333,8 @@ api.example.com {
 | `TIMEOUT_IMAGE_MS` | `600000` | image 总时长上限（ms）（5000–1800000） | 即时生效 |
 | `TIMEOUT_CLIENT_WRITE_MS` | `30000` | 慢客户端写超时（ms）（1000–300000） | 即时生效 |
 | `STREAM_PING_MS` | `15000` | SSE 心跳间隔（ms）（1000–120000） | 即时生效 |
-| `CROXY_WEB_SIZE` | `4` | 网页会话池大小（个会话）（1–64） | 即时生效 |
-| `CROXY_WEB_SPARE` | `2` | 备用会话数（个会话）（0–64） | 即时生效 |
+| `CROXY_WEB_SIZE` | `4` | 每 worker 网页会话构造数/实例回退并发预算（1–64） | 重启生效 |
+| `CROXY_WEB_SPARE` | `2` | 每 worker备用会话数，不放大全局回退预算（0–64） | 重启生效 |
 | `BREAKER_ERROR_RATE` | `0.5` | 熔断错误率阈值 | 即时生效 |
 | `BREAKER_WINDOW_MS` | `30000` | 熔断统计窗口（ms）（1000–600000） | 即时生效 |
 | `BREAKER_MIN_SAMPLES` | `20` | 熔断最小样本数（个请求）（3–10000） | 即时生效 |
@@ -348,15 +348,13 @@ api.example.com {
 | `ADMIN_SESSION_DAYS` | `7` | 后台会话有效期（天）（1–90） | 即时生效 |
 | `ADMIN_LOGIN_MAX_ATTEMPTS` | `5` | 登录失败次数上限（次/窗口）（3–100） | 即时生效 |
 | `ADMIN_LOGIN_WINDOW_MS` | `900000` | 登录限流窗口（ms）（10000–86400000） | 即时生效 |
-| `SOCKS_STRATEGY` | `weighted` | 出口选择策略（weighted|leastconn） | 即时生效 |
+| `SOCKS_STRATEGY` | `auto` | 全局出口选择（auto|weighted|leastconn） | 即时生效 |
 | `SOCKS_CHECK_INTERVAL_MS` | `300000` | socks 节点自动重检间隔（ms）（10000–3600000） | 即时生效 |
 | `SOCKS_FAIL_THRESHOLD` | `3` | socks 连续失败摘除阈值（次）（1–50） | 即时生效 |
 | `SOCKS_PROBE_TIMEOUT_MS` | `8000` | socks 探测超时（ms）（500–60000） | 即时生效 |
 | `SOCKS_PROBE_TARGET` | `duck.ai:443` | socks 探测目标 | 即时生效 |
 | `SOCKS_MAX_INFLIGHT` | `1` | 单个 SOCKS 节点并发连接数（默认 1，同一代理一次只处理一个请求） | 即时生效 |
-| `IMAGE_COOLDOWN_MS` | `0` | 图片生成全局冷却（ms）（0–600000；默认 0 不限速） | 即时生效 |
-| `IMAGE_RETRIES` | `2` | 图片异常重试次数（次）（0–5） | 即时生效 |
-| `IMAGE_RETRY_DELAY_MS` | `30000` | 图片重试间隔（ms）（0–600000） | 即时生效 |
+| `IMAGE_COOLDOWN_MS` | `0` | 单 worker 图片启动间隔，非全局速率（0–600000ms） | 即时生效 |
 | `LOG_LEVEL` | `info` | 日志级别（debug|info|warn|error） | 即时生效 |
 | `LOG_SLOW_REQUEST_MS` | `10000` | 慢请求阈值（ms）（0–600000） | 即时生效 |
 
@@ -379,7 +377,7 @@ api.example.com {
 | `VERIFY_UPSTREAM` | `1` | 上游自检 |
 | `NODE_ENV` | `development` | `production` 时 cookie 默认 Secure |
 | `ADMIN_COOKIE_SECURE` | 随 `NODE_ENV` | 本地 http 调试设 `0` |
-| `WORKERS` | `0` | cluster worker 数；0/1 = 单进程 |
+| `WORKERS` | `1` | 未设置/0/1=无IPC单进程；N>1=HTTP workers；auto=可用核数；不放大全局限额 |
 | `READY_REQUIRE_CAPTCHA` | `1` | `0` = `/readyz` 不检查 captcha（**仅本机开发**） |
 | `READY_REQUIRE_UPSTREAM` | `1` | `0` = 不检查上游（**仅本机开发**） |
 | `CAPTCHA_PROBE_URL` | 空 | 自定义 captcha 探活 URL |
@@ -466,11 +464,40 @@ docker compose logs duckai | tail -20
 
 扩容优先级：
 
-1. **先看 `WORKERS`**：同一台机器上用 cluster 吃满多核（`WORKERS=<核数>`）。
-   注意并发上限、队列、指标都变成"每 worker"，统计需要相加（后台按 worker 汇总）。
-2. **再换机器**：垂直扩容（CPU/内存）。
-3. 真要多机：需要把 SQLite 换 Postgres、图片换对象存储、队列/限流换 Redis，
+1. **先确认物理出口预算**：令 P=存活启用 SOCKS 出口数，M=`SOCKS_MAX_INFLIGHT`，
+   C=`CHAT_CONCURRENCY`，I=`IMAGE_CONCURRENCY`，则实际总上游在飞 `<=min(C+I,P*M)`，
+   纯 chat `<=min(C,P*M)`；调度队列额外最多 Q=`QUEUE_MAX_GLOBAL` 个。
+   worker 数不进入公式。P不足时增加worker不会增加可用上游。
+2. **再看 CPU 与 `WORKERS`**：默认1无IPC；确有CPU瓶颈才设 `WORKERS=auto` 或N<=可用核数。
+   每 worker 可共享全预算，没有平均分片浪费。主进程协调全局RR/key/lane与出口租约，
+   只传小元数据，不转发请求体/SSE。启动日志、`/readyz.concurrency` 可确认实际worker数和上游容量。
+   预留captcha/主进程/SQLite和每worker内存；不要盲目把HTTP连接数当可持续业务并发。
+3. **再换机器**：垂直扩容（CPU/内存）。
+4. 真要多机：需要把 SQLite 换 Postgres、图片换对象存储、队列/限流换 Redis，
    属于新工程量，不在本次范围。
+
+### 10.1 全局限制与故障处理
+
+- 排队+首次出口槽位等待共用 `QUEUE_TIMEOUT_MS=30000`；拿到真实出口再发送HTTP/SSE头，
+  超时429 `ERR_QUEUE_TIMEOUT` + Retry-After；队列满429 `ERR_QUEUE_FULL` +深度；图片lane不占chat配额。
+- 实际出口被幂等租约锁住：同一物理代理在所有worker合计不超过M；全部冷却的最早节点兜底也不能越过M。
+  P>0时故障回退还受同一P*M总预算；P0网页会话模式受全局pool.size限制；显式关闭Croxy的直连模式只受C+I限制。
+- 新数据库先由主进程完成迁移/兼容key生成，再fork，避免schema_migrations唯一键竞争。
+  owner退出确认回收所有租约，心跳/ACK校对丢失释放；IPC失败摘流退出而非各worker独立限额。
+- `/metrics.queue`和后台队列/lane是全局快照（最多250ms采样），无需把各worker值再相加；
+  RSS/CPU/request直方图/日志/breaker/出口历史计数仍是当前worker视图。
+- 有限日配额API key在cluster中每次鉴权进行一次原子SQLite额度预留（busy_timeout保护）；
+  无限额key仍是批量加法计数。该同步写是严格额度一致性成本，需在真实存储上单独压测；W1保留原内存overlay。
+- DB_FLUSH_MS/ROWS热更新真实生效，阈值批次延后到setImmediate合并；SQLite事务仍同步，
+  不可宣称无事件循环停顿。写缓冲有界，满时丢最旧埋点并计数；退出前同步flush。
+
+### 10.2 配置迁移（75→70项）
+
+规范键优先于别名：`proxy.queueWaitMs`/SOCKS_QUEUE_WAIT_MS→queue.timeoutMs，
+`image.retries`/IMAGE_RETRIES→retry.max，`image.retryDelayMs`/IMAGE_RETRY_DELAY_MS→retry.baseMs。
+旧图片固定重试间隔改为统一指数退避并受retry.maxMs限制。proxy.clientPoolSize与proxy.reloadMs
+从公开设置移除：前者随maxInFlight派生，后者固定30s，旧值忽略。统一重试预算避免多层相乘。
+SETTINGS新增common/legacyEnv元数据而不是新旋钮；池/Croxy重启标记真实，其余以API live字段为准。
 
 ---
 

@@ -5,6 +5,7 @@ import {
   Clock,
   Cpu,
   Database,
+  Download,
   FolderOpen,
   HardDrive,
   Images,
@@ -35,11 +36,13 @@ import {
   Button,
   Card,
   CopyButton,
+  ConfirmDialog,
   ErrorState,
   PageHeader,
   Section,
   Skeleton,
   StatCard,
+  EmptyState,
 } from '@/components/kit';
 
 const FAILURE_ADVICE: Record<string, string> = {
@@ -48,7 +51,7 @@ const FAILURE_ADVICE: Record<string, string> = {
   captcha:
     '检查 CAPTCHA_SOLVER 指向的验证码服务是否已启动并监听 127.0.0.1；或在配置中心放宽 /readyz 的 captcha 检查。',
   upstream:
-    '检查上游凭据与网络；socks 模式请到代理池页批量重测节点，或在配置中心调整 pool.size 与分流策略。',
+    '检查上游凭据与网络；使用 SOCKS 时请到代理池批量重测节点，再按需检查配置中心的上游与网络设置。',
   output_dir:
     '检查 OUTPUT_DIR 的挂载与写入权限（Docker volume 映射），确认容器内用户可写。',
   admin_bundle:
@@ -66,13 +69,13 @@ function SelfCheckList({ result }: { result: SelfCheckResult }) {
         <Badge tone={result.ok ? 'green' : 'red'}>{result.ok ? '全部通过' : '存在失败项'}</Badge>
         <span className="text-faint">检查时间 {formatDateTime(result.checkedAt)}</span>
       </div>
-      <ul className="space-y-2">
+      <ul className="grid gap-3 lg:grid-cols-2">
         {result.checks.map((check) => (
           <li
             key={check.id}
             className={cn(
               'rounded-lg border px-3.5 py-3',
-              check.ok ? 'border-line bg-surface-2' : 'border-danger/20 bg-danger-soft',
+              check.ok ? 'border-success/15 bg-success-soft/40' : 'border-danger/20 bg-danger-soft',
             )}
           >
             <div className="flex items-start gap-2.5">
@@ -111,24 +114,26 @@ function InfoRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3 border-b border-line/70 py-2.5 last:border-b-0">
       <span className="shrink-0 text-[12px] text-faint">{label}</span>
-      <span className="min-w-0 truncate text-right text-[12px] text-muted">{children}</span>
+      <span className="min-w-0 break-words text-right text-[12px] text-muted">{children}</span>
     </div>
   );
 }
 
 export default function SystemPage() {
   const toast = useToast();
-  const system = useAsync((signal) => api.system(signal), [], { refreshMs: 30_000 });
+  const system = useAsync((signal) => api.system(signal), [], { refreshMs: 60_000 });
   const models = useAsync((signal) => api.models(signal), []);
   const [checking, setChecking] = useState(false);
   const [checkResult, setCheckResult] = useState<SelfCheckResult | null>(null);
   const [checkError, setCheckError] = useState<string | null>(null);
   const [sweeping, setSweeping] = useState(false);
   const [sweepResult, setSweepResult] = useState<RetentionSummary | null>(null);
+  const [sweepConfirm, setSweepConfirm] = useState(false);
 
   const data = system.data;
 
   const runSelfCheck = async () => {
+    if (checking) return;
     setChecking(true);
     setCheckError(null);
     try {
@@ -153,6 +158,7 @@ export default function SystemPage() {
     setSweeping(true);
     try {
       const result = await api.retentionSweep();
+      setSweepConfirm(false);
       setSweepResult(result.summary);
       toast[result.ok ? 'success' : 'info']('清理完成');
       system.reload();
@@ -163,13 +169,24 @@ export default function SystemPage() {
     }
   };
 
+  const exportSnapshot = () => {
+    if (!data) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), system: data, selfCheck: checkResult }, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url; link.download = `duck2api-status-${new Date().toISOString().slice(0, 10)}.json`; link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast.success('运行快照已导出', '仅包含运行状态，不包含 API 密钥或数据库内容。');
+  };
+
   return (
     <div>
       <PageHeader
         title="系统"
-        description="运行时信息与一键自检；失败项会给出下一步处理建议。"
+        eyebrow="SYSTEM & HEALTH"
+        description="运行状态、健康检查与数据维护，都在一个清晰的工作台。"
         actions={
           <>
+            <Button size="sm" onClick={exportSnapshot} disabled={!data} icon={<Download className="h-3.5 w-3.5" />}>导出快照</Button>
             <Button
               size="sm"
               variant="secondary"
@@ -198,7 +215,7 @@ export default function SystemPage() {
         </Card>
       ) : !data ? (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
             {Array.from({ length: 4 }).map((_, index) => (
               <Card key={index} className="p-4">
                 <Skeleton className="h-3 w-16" />
@@ -241,7 +258,7 @@ export default function SystemPage() {
           </div>
 
           <Section
-            className="mt-4"
+            className="mt-5"
             title="一键自检"
             description="检查数据库写入、验证码服务、上游出口、图片目录与后台静态资源。"
             actions={
@@ -261,10 +278,7 @@ export default function SystemPage() {
             ) : checkError ? (
               <ErrorState title="自检失败" error={checkError} onRetry={() => void runSelfCheck()} />
             ) : (
-              <div className="rounded-lg border border-line bg-surface-2 px-4 py-5 text-center">
-                <p className="text-[12.5px] text-muted">还没有运行过自检。</p>
-                <Button
-                  className="mt-3"
+              <EmptyState icon={CheckCircle2} title="给网关做一次健康检查" description="检查数据库、上游连接、图片目录和静态资源，异常项会附上具体处理建议。" action={<Button
                   size="sm"
                   variant="primary"
                   loading={checking}
@@ -272,12 +286,11 @@ export default function SystemPage() {
                   icon={<PlayCircle className="h-3.5 w-3.5" />}
                 >
                   开始自检
-                </Button>
-              </div>
+                </Button>} />
             )}
           </Section>
 
-          <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
+          <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-2">
             <Section
               title={
                 <span className="flex items-center gap-2">
@@ -370,7 +383,7 @@ export default function SystemPage() {
             </Section>
           </div>
 
-          <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
+          <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-2">
             <Section
               title={
                 <span className="flex items-center gap-2">
@@ -403,7 +416,7 @@ export default function SystemPage() {
                   size="sm"
                   variant="secondary"
                   loading={sweeping}
-                  onClick={() => void runSweep()}
+                  onClick={() => setSweepConfirm(true)}
                   icon={<FolderOpen className="h-3.5 w-3.5" />}
                 >
                   {sweeping ? '清理中…' : '立即清理'}
@@ -429,6 +442,10 @@ export default function SystemPage() {
                     <Skeleton key={index} className="h-7 w-full" />
                   ))}
                 </div>
+              ) : models.status === 'error' && !models.data ? (
+                <ErrorState title="模型列表加载失败" error={models.error} onRetry={models.reload} />
+              ) : models.data?.items.length === 0 ? (
+                <EmptyState icon={Images} title="暂无可用模型" description="服务端尚未返回可用模型。" />
               ) : (
                 <ul className="space-y-2">
                   {(models.data?.items ?? []).map((item) => (
@@ -451,8 +468,13 @@ export default function SystemPage() {
               )}
             </Section>
           </div>
+
+          <Section className="mt-5" title="备份与恢复" description="运行快照便于排查问题；完整备份请在服务端保存持久化数据。" actions={<Button size="sm" onClick={exportSnapshot} icon={<Download className="h-3.5 w-3.5" />}>导出运行快照</Button>}>
+            <div className="flex items-start gap-3 rounded-xl border border-line bg-surface-2 p-4"><Database className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden /><div><p className="text-[12px] font-medium text-fg">将数据目录纳入你的备份策略</p><p className="mt-1 text-[11.5px] leading-5 text-muted">备份 SQLite 数据库及图片目录，使用 SQLite 在线备份工具或停止服务后复制数据库及其 WAL 文件。导出的 JSON 仅包含运行状态，不是数据库备份，也不包含密钥。</p></div></div>
+          </Section>
         </>
       )}
+      <ConfirmDialog open={sweepConfirm} onOpenChange={setSweepConfirm} title="立即执行图片留存清理？" description="将按当前留存天数和文件数量策略删除过期图片。此操作不能撤销，请确认已完成必要备份。" confirmLabel="确认清理" loading={sweeping} onConfirm={() => void runSweep()} />
     </div>
   );
 }

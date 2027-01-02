@@ -18,6 +18,7 @@
 
 const { metrics } = require('../observability/metrics');
 const logger = require('../observability/logger');
+const { runWithContext, requestContext } = require('./context');
 
 class QueueRejectedError extends Error {
   constructor(message, { code, status = 429, retryAfter, queueDepth } = {}) {
@@ -186,8 +187,11 @@ class Scheduler {
 
   _recordWait(ms, lane) {
     metrics.observe('queue_wait_ms', ms, { lane });
-    this._waitSamples.push(ms);
-    if (this._waitSamples.length > 2000) this._waitSamples.splice(0, this._waitSamples.length - 2000);
+    if (this._waitSamples.length < 2000) this._waitSamples.push(ms);
+    else {
+      this._waitSamples[this._waitCursor || 0] = ms;
+      this._waitCursor = ((this._waitCursor || 0) + 1) % 2000;
+    }
   }
 
   _percentile(samples, pct) {
@@ -203,6 +207,7 @@ class Scheduler {
    * @param {(ctx:object)=>Promise<any>} task
    */
   run(options, task) {
+    const parentContext = requestContext();
     const laneName = options && options.lane === 'image' ? 'image' : 'chat';
     const lane = this.lanes[laneName];
     const keyId = options && options.keyId != null ? options.keyId : null;
@@ -335,12 +340,11 @@ class Scheduler {
         const waited = startedAt - enqueuedAt;
         lane.active += 1;
         this.admitted += 1;
-        this._recordWait(waited, laneName);
         this.refreshGauges();
         if (waited > 1000) {
           this.logger.debug('[queue] admitted', { label, lane: laneName, waited, active: lane.active });
         }
-        const ctx = {
+        const ctx = Object.assign(parentContext || {}, {
           lane: laneName,
           keyId,
           queuedAt: enqueuedAt,
@@ -348,21 +352,29 @@ class Scheduler {
           waited,
           deadline: ticket.deadline,
           signal,
-          get aborted() {
-            return !!(signal && signal.aborted);
-          },
+          proxyId: null,
+          upstreamAcquired: false,
           /** 剩余预算（用于上游会话等待），Infinity 表示不限制 */
           remainingMs() {
             if (ticket.deadline === Infinity) return Infinity;
             return Math.max(0, ticket.deadline - Date.now());
           },
-        };
+        });
+        Object.defineProperty(ctx, 'aborted', { configurable: true, get: () => !!signal?.aborted });
         try {
-          const result = await task(ctx);
+          const result = await runWithContext(ctx, async () => {
+            if (this.beforeTask) await this.beforeTask(ctx);
+            ctx.startedAt = Date.now();
+            ctx.waited = ctx.startedAt - enqueuedAt;
+            this._recordWait(ctx.waited, laneName);
+            return task(ctx);
+          });
           resolve(result);
         } catch (error) {
           reject(error);
         } finally {
+          ctx.firstLease?.release();
+          ctx.firstLease = null;
           lane.active -= 1;
           this.completed += 1;
           this.refreshGauges();

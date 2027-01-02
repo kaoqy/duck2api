@@ -13,9 +13,9 @@ import { useDocumentTitle } from '@/lib/hooks';
 import { pageTitleFor } from '@/lib/nav';
 import { ToastProvider } from '@/lib/toast';
 import { Logo } from '@/components/Logo';
-import { Shell } from '@/components/layout/Shell';
 import { Button, Spinner } from '@/components/kit';
 
+const Shell = lazy(() => import(/* webpackChunkName: "admin-shell" */ '@/components/layout/Shell'));
 const PublicGalleryPage = lazy(
   () => import(/* webpackChunkName: "page-public-gallery" */ '@/pages/PublicGallery'),
 );

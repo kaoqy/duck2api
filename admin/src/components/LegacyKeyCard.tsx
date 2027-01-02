@@ -9,6 +9,7 @@ import {
   Card,
   ConfirmDialog,
   CopyButton,
+  Skeleton,
 } from '@/components/kit';
 
 function sourceLabel(source: string): string {
@@ -45,10 +46,12 @@ export function LegacyKeyCard() {
   }, [revealed]);
 
   const reveal = async () => {
+    if (revealing) return;
     setRevealing(true);
     try {
       const result = await api.revealLegacyKey();
       setRevealed({ key: result.key, until: Date.now() + 30_000 });
+      setRemaining(30);
       setConfirmOpen(false);
       toast.success('已显示完整密钥', '30 秒后自动隐藏，本次操作会记录审计日志');
     } catch (err) {
@@ -58,22 +61,39 @@ export function LegacyKeyCard() {
     }
   };
 
-  if (legacy.status === 'error' || !legacy.data || !legacy.data.present) return null;
+  if (legacy.status === 'loading' && !legacy.data) {
+    return (
+      <Card className="mb-6 flex items-center gap-4 p-5" aria-label="正在读取兼容密钥">
+        <Skeleton className="h-10 w-10 shrink-0 rounded-xl" />
+        <div className="flex-1 space-y-2"><Skeleton className="h-4 w-32" /><Skeleton className="h-3 w-2/3" /></div>
+      </Card>
+    );
+  }
+  if (legacy.status === 'error' && !legacy.data) {
+    return (
+      <Card className="mb-6 flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+        <p className="text-[12px] text-muted">兼容密钥状态暂不可用，不影响下方独立密钥管理。</p>
+        <Button size="sm" variant="ghost" onClick={legacy.reload}>重新读取</Button>
+      </Card>
+    );
+  }
+  if (!legacy.data?.present) return null;
 
   const label = sourceLabel(legacy.data.source);
 
   return (
-    <Card className="mb-4 border-warn/25 bg-warn-soft/40">
-      <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+    <Card className="mb-6 overflow-hidden border-warn/25">
+      <div className="flex flex-col gap-4 bg-warn-soft/30 p-5 xl:flex-row xl:items-center xl:justify-between">
         <div className="flex min-w-0 items-start gap-3">
-          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-warn/10 text-warn">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-warn/15 bg-warn-soft text-warn">
             <KeyRound className="h-4 w-4" aria-hidden />
           </span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-[13px] font-semibold text-fg">内置兼容密钥</h3>
+              <h3 className="text-[14px] font-semibold text-fg">内置兼容密钥</h3>
+              <Badge tone="amber">仅用于迁移</Badge>
               <span title={legacy.data.source}>
-                <Badge tone="amber">{label}</Badge>
+                <Badge>{label}</Badge>
               </span>
             </div>
             <p className="mt-1 text-[12px] leading-5 text-muted">
@@ -82,8 +102,8 @@ export function LegacyKeyCard() {
           </div>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <span className="mono rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11.5px] text-muted">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-line bg-surface p-2.5 xl:max-w-[50%]">
+          <span className="mono min-w-0 flex-1 break-all px-1 text-[12px] leading-5 text-fg">
             {revealed ? revealed.key : legacy.data.preview}
           </span>
           {revealed ? (
@@ -113,6 +133,11 @@ export function LegacyKeyCard() {
             </Button>
           )}
         </div>
+      </div>
+
+      <div className="flex items-start gap-2 border-t border-warn/15 px-5 py-3 text-[11.5px] leading-5 text-muted">
+        <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-warn" aria-hidden />
+        建议为每个调用方签发独立密钥，以便单独设置配额、追踪用量与撤销访问。
       </div>
 
       <ConfirmDialog

@@ -16,6 +16,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const os = require('node:os');
 
 /* ------------------------------- .env 加载 ------------------------------- */
 
@@ -62,10 +63,10 @@ const SETTINGS = [
     env: 'QUEUE_MAX_GLOBAL',
     legacyEnv: ['MAX_QUEUE'],
     type: 'int',
-    default: 200,
+    default: 1000,
     min: 1,
-    max: 5000,
-    label: '全局排队上限',
+    max: 100000,
+    label: '实例全局排队上限',
     unit: '个请求',
     live: '即时生效',
   },
@@ -73,9 +74,9 @@ const SETTINGS = [
     key: 'queue.maxPerKey',
     env: 'QUEUE_MAX_PER_KEY',
     type: 'int',
-    default: 16,
+    default: 100,
     min: 1,
-    max: 1000,
+    max: 10000,
     label: '单密钥排队上限',
     unit: '个请求',
     live: '即时生效',
@@ -83,6 +84,7 @@ const SETTINGS = [
   {
     key: 'queue.timeoutMs',
     env: 'QUEUE_TIMEOUT_MS',
+    legacyEnv: ['SOCKS_QUEUE_WAIT_MS'],
     type: 'int',
     default: 30000,
     min: 1000,
@@ -96,10 +98,10 @@ const SETTINGS = [
     env: 'CHAT_CONCURRENCY',
     legacyEnv: ['MAX_CONCURRENCY'],
     type: 'int',
-    default: 8,
+    default: 64,
     min: 1,
-    max: 256,
-    label: 'chat 并发配额',
+    max: 8192,
+    label: 'chat 全局并发配额',
     unit: '个请求',
     live: '即时生效',
   },
@@ -107,10 +109,11 @@ const SETTINGS = [
     key: 'image.maxConcurrency',
     env: 'IMAGE_CONCURRENCY',
     type: 'int',
-    default: 2,
+    default: 8,
     min: 1,
-    max: 64,
-    label: 'image 并发配额',
+    max: 2048,
+    group: 'queue',
+    label: 'image 全局并发配额',
     unit: '个请求',
     live: '即时生效',
   },
@@ -213,6 +216,7 @@ const SETTINGS = [
     max: 64,
     label: '网页会话池大小',
     unit: '个会话',
+    restart: true,
     live: '重启生效（会话池在启动时构造）',
   },
   {
@@ -224,6 +228,7 @@ const SETTINGS = [
     max: 64,
     label: '备用会话数',
     unit: '个会话',
+    restart: true,
     live: '重启生效（会话池在启动时构造）',
   },
   // ---- 熔断与重试 ----
@@ -271,6 +276,7 @@ const SETTINGS = [
   {
     key: 'retry.max',
     env: 'RETRY_MAX',
+    legacyEnv: ['IMAGE_RETRIES'],
     type: 'int',
     default: 2,
     min: 0,
@@ -282,6 +288,7 @@ const SETTINGS = [
   {
     key: 'retry.baseMs',
     env: 'RETRY_BASE_MS',
+    legacyEnv: ['IMAGE_RETRY_DELAY_MS'],
     type: 'int',
     default: 500,
     min: 50,
@@ -427,17 +434,6 @@ const SETTINGS = [
     hint: '默认 1：同一代理同一时刻只处理一个请求，第二个请求会自动分配到其他空闲代理；调大后单节点可并发，但要考虑节点带宽与上游风控',
   },
   {
-    key: 'proxy.queueWaitMs',
-    env: 'SOCKS_QUEUE_WAIT_MS',
-    type: 'int',
-    default: 30000,
-    min: 1000,
-    max: 300000,
-    label: '出口满载时等待槽位上限',
-    unit: 'ms',
-    live: '即时生效',
-  },
-  {
     key: 'proxy.probeTarget',
     env: 'SOCKS_PROBE_TARGET',
     type: 'string',
@@ -489,29 +485,6 @@ const SETTINGS = [
     unit: 'ms',
     live: '即时生效',
   },
-  {
-    key: 'proxy.reloadMs',
-    env: 'SOCKS_RELOAD_MS',
-    type: 'int',
-    default: 30000,
-    min: 5000,
-    max: 300000,
-    label: '代理池 DB 变更检查间隔',
-    unit: 'ms',
-    live: '即时生效',
-    hint: '订阅同步或其它 worker 修改代理池后，最多在这个间隔内被本 worker 拾取',
-  },
-  {
-    key: 'proxy.clientPoolSize',
-    env: 'SOCKS_CLIENT_POOL_SIZE',
-    type: 'int',
-    default: 4,
-    min: 1,
-    max: 32,
-    label: '每个出口的客户端池大小',
-    live: '即时生效',
-    hint: '并发请求会在这几个 Duck.ai 会话客户端之间轮转，减少共享 PoW/会话状态竞争',
-  },
   // ---- 图片 ----
   {
     key: 'image.cooldownMs',
@@ -520,32 +493,10 @@ const SETTINGS = [
     default: 0,
     min: 0,
     max: 600000,
-    label: '图片生成全局冷却',
+    label: '单 worker 图片启动间隔',
     unit: 'ms',
     live: '即时生效',
-    hint: '两次图片上游调用之间的全局最小间隔。默认 0（不限制），图片并发由多代理节点分摊；需要给上游限速时再调大',
-  },
-  {
-    key: 'image.retries',
-    env: 'IMAGE_RETRIES',
-    type: 'int',
-    default: 2,
-    min: 0,
-    max: 5,
-    label: '图片异常重试次数',
-    unit: '次',
-    live: '即时生效',
-  },
-  {
-    key: 'image.retryDelayMs',
-    env: 'IMAGE_RETRY_DELAY_MS',
-    type: 'int',
-    default: 30000,
-    min: 0,
-    max: 600000,
-    label: '图片重试间隔',
-    unit: 'ms',
-    live: '即时生效',
+    hint: '可选兼容限速，默认 0。仅限制本 worker 的图片启动间隔，不是跨 worker 全局速率；实例全局上限使用 image.maxConcurrency 和 proxy.maxInFlight',
   },
   // ---- 日志 ----
   {
@@ -843,7 +794,7 @@ const SETTINGS = [
     max: 86400000,
     label: '清理任务间隔',
     unit: 'ms',
-    live: '重启生效',
+    live: '即时生效',
   },
 ];
 
@@ -891,6 +842,16 @@ function groupOf(key) {
 }
 
 const SETTING_BY_KEY = new Map(SETTINGS.map((item) => [item.key, item]));
+// Retired duplicate knob: old persisted/API keys are accepted as an alias,
+// but only the canonical queue budget is exposed by the settings metadata API.
+const SETTING_ALIASES = {
+  'proxy.queueWaitMs': 'queue.timeoutMs',
+  'image.retries': 'retry.max',
+  'image.retryDelayMs': 'retry.baseMs',
+};
+for (const item of SETTINGS) {
+  if (item.live?.startsWith('重启')) item.restart = true;
+}
 const ENV_TO_KEY = new Map();
 for (const item of SETTINGS) {
   ENV_TO_KEY.set(item.env, item.key);
@@ -1096,7 +1057,7 @@ function buildSnapshot() {
     debug: boolEnv('DUCKAI_DEBUG', false),
     systemAsUser: getPath(values, 'upstream.systemAsUser') === true,
     includeBase64Default: getPath(values, 'image.includeBase64') !== false,
-    workers: Math.max(0, Number(process.env.WORKERS || 0)),
+    workers: resolveWorkers(process.env.WORKERS),
     trustProxy: getPath(values, 'api.trustProxy') !== false,
     verifyUpstream: process.env.VERIFY_UPSTREAM !== '0',
 
@@ -1157,14 +1118,31 @@ function get() {
 }
 
 function value(key) {
-  return getPath(get(), key);
+  key = SETTING_ALIASES[key] || key;
+  const snapshot = get();
+  return SETTING_BY_KEY.has(key) ? getPath(snapshot.values, key) : getPath(snapshot, key);
 }
+
+/** Explicit auto opts into available CPUs; absent/0/1 remain the low-overhead fast path. */
+function resolveWorkers(raw) {
+  if (String(raw || '').toLowerCase() === 'auto') return Math.max(1, os.availableParallelism());
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 1 ? Math.min(256, Math.floor(value)) : 1;
+}
+
+const COMMON_KEYS = new Set([
+  'queue.maxGlobal', 'queue.maxPerKey', 'queue.timeoutMs', 'chat.maxConcurrency', 'image.maxConcurrency',
+  'proxy.maxInFlight', 'proxy.strategy', 'socks.enabled', 'socks.nodes', 'captcha.solverUrl',
+  'upstream.defaultModel', 'image.upstreamModel', 'image.retentionDays', 'image.publicUrls',
+  'gallery.public', 'api.publicBaseUrl', 'api.adminCookieSecure', 'log.level',
+]);
 
 function describe() {
   const snapshot = get();
   return SETTINGS.map((spec) => ({
     key: spec.key,
-    group: groupOf(spec.key),
+    group: spec.group || groupOf(spec.key),
+    common: COMMON_KEYS.has(spec.key),
     type: spec.type,
     values: spec.values,
     value: getPath(snapshot.values, spec.key),
@@ -1178,6 +1156,7 @@ function describe() {
     live: spec.live || '即时生效',
     hint: spec.hint || null,
     env: spec.env,
+    legacyEnv: spec.legacyEnv,
     source: snapshot.sources[spec.key],
   }));
 }
@@ -1186,7 +1165,7 @@ function describe() {
 function groups() {
   const counts = new Map();
   for (const spec of SETTINGS) {
-    const id = groupOf(spec.key);
+    const id = spec.group || groupOf(spec.key);
     counts.set(id, (counts.get(id) || 0) + 1);
   }
   return GROUPS.filter((group) => counts.has(group.id)).map((group) => ({
@@ -1196,6 +1175,7 @@ function groups() {
 }
 
 function set(key, raw, options = {}) {
+  key = SETTING_ALIASES[key] || key;
   const spec = SETTING_BY_KEY.get(key);
   if (!spec) return { ok: false, error: `unknown setting: ${key}` };
   const next = coerce(spec, raw);
@@ -1218,6 +1198,7 @@ function set(key, raw, options = {}) {
 }
 
 function reset(key) {
+  key = SETTING_ALIASES[key] || key;
   if (!SETTING_BY_KEY.has(key)) return { ok: false, error: `unknown setting: ${key}` };
   runtimeOverrides.delete(key);
   dbOverrides.delete(key);
@@ -1249,9 +1230,26 @@ function resetMany(keys) {
 function loadDbOverrides(rows) {
   const map = new Map();
   for (const row of rows || []) {
-    if (row && row.key && SETTING_BY_KEY.has(row.key)) map.set(row.key, row.value);
+    if (!row || !row.key) continue;
+    const key = SETTING_ALIASES[row.key] || row.key;
+    if (SETTING_BY_KEY.has(key) && (key === row.key || !map.has(key))) map.set(key, row.value);
   }
   dbOverrides = map;
+  invalidate();
+}
+
+function exportOverrides() {
+  return Object.fromEntries([...dbOverrides, ...runtimeOverrides]);
+}
+
+function replaceOverrides(values) {
+  const next = new Map();
+  for (const [key, raw] of Object.entries(values || {})) {
+    if (SETTING_BY_KEY.has(key)) next.set(key, raw);
+  }
+  if (next.size === dbOverrides.size && runtimeOverrides.size === 0 && [...next].every(([key, raw]) => dbOverrides.get(key) === raw)) return;
+  dbOverrides = next;
+  runtimeOverrides.clear();
   invalidate();
 }
 
@@ -1301,6 +1299,10 @@ module.exports = {
   resolveLegacyApiKey,
   resolveCroxy,
   SETTINGS,
+  SETTING_ALIASES,
+  exportOverrides,
+  replaceOverrides,
+  resolveWorkers,
   SETTING_BY_KEY,
   // 兼容旧 server.js 的导出
   loadEnvFile_: loadEnvFile,

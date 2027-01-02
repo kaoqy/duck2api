@@ -28,6 +28,7 @@ const openai = require('../openai');
 const { detectImageMime, imageExtension } = require('./../index');
 const { imageDimensions } = require('../images/meta');
 const { boundaryOf, readBody, parseMultipart } = require('../http/multipart');
+const { requestContext } = require('../queue/context');
 
 /** 该请求是否是 multipart/form-data（express.json/raw 都不会消费它）。 */
 function isMultipart(req) {
@@ -118,8 +119,8 @@ function createV1Router(deps) {
         errorCode && /^[A-Za-z0-9_.:-]{1,80}$/.test(String(errorCode)) ? String(errorCode) : null,
       retry_count: retryCount || 0,
     });
-    const slowMs = Number(config.value('log.slowRequestMs')) || 10000;
-    if (totalMs >= slowMs) {
+    const slowMs = Number(config.value('log.slowRequestMs'));
+    if (slowMs > 0 && totalMs >= slowMs) {
       logger.info('[slow] request exceeded threshold', {
         kind,
         stream: !!stream,
@@ -264,7 +265,7 @@ function createV1Router(deps) {
       const name = `${prefix}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${imageExtension(mimeType)}`;
       await fsp.writeFile(path.join(outputDir(), name), bytes);
       const item = { name, url: `/files/${name}`, mimeType, bytes: bytes.length, buffer: bytes };
-      if (includeBase64) item.base64 = bytes.toString('base64');
+      if (includeBase64) item.base64 = image.b64Image;
       saved.push(item);
 
       if (repo && repo.images) {
@@ -396,9 +397,9 @@ function createV1Router(deps) {
               const upstreamStarted = Date.now();
               try {
                 const value = await withRetry(
-                  () => runner.chat({ ...params, signal: deadline.signal }),
+                  () => runner.chat({ ...params, signal: AbortSignal.any([deadline.signal, clientGone.signal]) }),
                   {
-                    max: Number(config.value('retry.max')) || 0,
+                    max: runner.handlesRetries ? 0 : Number(config.value('retry.max')) || 0,
                     baseMs: Number(config.value('retry.baseMs')) || 500,
                     maxMs: Number(config.value('retry.maxMs')) || 8000,
                     signal: deadline.signal,
@@ -539,7 +540,7 @@ function createV1Router(deps) {
             const toolCalls = [];
 
             const writeChunk = (payload) => {
-              if (committed && payload.choices && payload.choices[0] && payload.choices[0].delta) {
+              if (payload.choices && payload.choices[0] && payload.choices[0].delta) {
                 const delta = payload.choices[0].delta;
                 if (delta.content || delta.reasoning_content || delta.tool_calls) committed = true;
               }
@@ -612,7 +613,7 @@ function createV1Router(deps) {
                     },
                   }),
                 {
-                  max: Number(config.value('retry.max')) || 0,
+                  max: runner.handlesRetries ? 0 : Number(config.value('retry.max')) || 0,
                   baseMs: Number(config.value('retry.baseMs')) || 500,
                   maxMs: Number(config.value('retry.maxMs')) || 8000,
                   signal: deadline.signal,
@@ -794,7 +795,7 @@ function createV1Router(deps) {
                 runner.generateImage(finalPrompt, {
                   ...openai.chatOptions({ model: upstreamModel }),
                   ...(parts.length ? { images: parts } : {}),
-                  signal: deadline.signal,
+                  signal: signal ? AbortSignal.any([deadline.signal, signal]) : deadline.signal,
                 }),
               ),
             );
@@ -1104,47 +1105,28 @@ function createV1Router(deps) {
 
   /* ------------------------------ 图片重试 ------------------------------ */
 
-  let lastImageAt = 0;
-
-  function isAnomaly(error) {
-    return !!error && (error.status === 418 || error.code === 'ERR_CAPTCHA_UNAVAILABLE');
-  }
+  let nextImageAt = 0;
 
   async function imageCooldown(label) {
     const cooldownMs = Number(config.value('image.cooldownMs')) || 0;
-    const wait = lastImageAt + cooldownMs - Date.now();
+    const now = Date.now();
+    const startAt = Math.max(now, nextImageAt);
+    nextImageAt = startAt + cooldownMs;
+    const wait = cooldownMs > 0 ? startAt - now : 0;
     if (wait > 0) {
       logger.debug('[image] cooldown', { label, wait });
-      await sleep(wait);
+      await sleep(wait, requestContext()?.signal);
     }
-    lastImageAt = Date.now();
   }
 
   async function imageWithRetry(req, label, task) {
-    const maxRetries = Math.max(0, Number(config.value('image.retries')) || 0);
-    const retryDelayMs = Math.max(0, Number(config.value('image.retryDelayMs')) || 0);
-    let attempt = 0;
-    for (;;) {
-      await imageCooldown(label);
-      try {
-        const result = await task();
-        lastImageAt = Date.now();
-        if (attempt > 0) logger.info('[image] retry succeeded', { label, attempt });
-        return result;
-      } catch (error) {
-        if (!isAnomaly(error) || attempt >= maxRetries) throw error;
-        attempt += 1;
-        logger.info('[image] anomaly, retrying', {
-          label,
-          attempt,
-          max: maxRetries,
-          status: error.status,
-          code: error.code,
-          delayMs: retryDelayMs,
-        });
-        await sleep(retryDelayMs);
-      }
-    }
+    await imageCooldown(label);
+    return withRetry(task, {
+      max: runner.handlesRetries ? 0 : Number(config.value('retry.max')) || 0,
+      baseMs: Number(config.value('retry.baseMs')) || 500,
+      maxMs: Number(config.value('retry.maxMs')) || 8000,
+      signal: requestContext()?.signal, label,
+    });
   }
 
   /* ------------------------------- 文件读取 ------------------------------- */

@@ -29,6 +29,42 @@
 
 ## 2. 准备
 
+### 2.0 先计算容量，不把配额当测量值
+
+从 `/readyz` / `/metrics` 的 `concurrency` 记录实际 W、C、I、Q、P、M；新代码默认
+W=1、C=64、I=8、Q=1000、单key等待100、M=1。`WORKERS=auto`是显式选项，按CPU affinity
+可用核数起worker；必须同时记录解析后的数量、CPU型号/配额、内存与代理数。
+
+```text
+W=1或W>1：同一实例全局总量（不是W倍）
+chat活跃<=C，image活跃<=I，调度等待<=Q，每key等待<=maxPerKey
+SOCKS实际在飞<=min(C+I,P*M)，纯chat<=min(C,P*M)，纯image<=min(I,P*M)
+已接纳请求<=C+I+Q（活跃包含等待首次出口）
+```
+
+P>0时Croxy故障回退也分享P*M；P0真实网页会话模式受全局pool.size限制，
+显式CROXY_WEB=0的直连/替身模式没有网页会话瓶颈，仅受lane预算。
+上述是**代码硬上限，不是实测容量**：单核和多核能持续支持多少，要在相同上游延迟、
+token大小/速率、流长、key配额、FD上限与反代设置下分别测，不能直接拿W乘一次单核结果。
+
+按WORKERS=1（可配CPU affinity固定一核）和WORKERS=N/auto分别阶梯加并发，
+保持C/I/P/M不变验证扩核CPU效果，再单独增加物理出口预算。比较TTFB/total P95、
+错误/429、全局active/queue、worker+primary CPU/RSS、事件循环延迟/FD；稳定并发应满足
+延迟SLO且队列不持续累积。只有client请求数增加但吞吐不增、队列逼近Q，不是容量提升。
+
+真实429必须有Retry-After；queue.timeoutMs含首次出口等候，所以长流/少节点可在30s超时。
+正常客户端等待不足30s不会额外被proxy.queueWaitMs提前截断（该重复设置已合并）。
+拿到出口才commit SSE头，proxy等待超时必须是HTTP429而非200内错误帧。测试应加入
+单key洪水、双lane、全节点冷却、失败backoff释放、worker杀死/重启、IPC断链、 fresh DB多worker启动。
+
+多worker队列/lane snapshot已全局采样（约250ms），不要再求和；request metrics/CPU/RSS/breaker/日志
+仍按worker，测量时分别采集再按语义聚合。有有限日配额key时加测其每auth原子SQLite预留成本；
+不要用无限额legacy key的gateway吞吐代替有限quota key成绩。
+
+迁移：公开设置75→70；出口等待合并queue.timeoutMs，图片重试合并retry.*，
+客户端/transport并发派生proxy.maxInFlight，节点reload固定30s。旧IMAGE_RETRY_DELAY_MS现在是
+RETRY_BASE_MS别名，按统一指数退避和RETRY_MAX_MS封顶。配置细节见OPS§10.2。
+
 ### 2.1 目标
 
 - **对真实部署**：`http://127.0.0.1:8899/v1/chat/completions`，需要一个 API key。
@@ -354,12 +390,12 @@ PASS 不覆盖已有环境变量（.env 只补空值）        PASS 镜像里跳
 
 **Q：429 算失败吗？**
 不算。429 是队列保护：只要带 `Retry-After`、且客户端按它退避即可。
-如果 429 伴随 `X-Queue-Depth` 长期贴顶，说明容量不够——调 `QUEUE_MAX_GLOBAL` /
-`CHAT_CONCURRENCY` 或加机器/`WORKERS`。
+如果 429 伴随 `X-Queue-Depth` 长期贴顶，先找物理出口P*M、lane预算和CPU瓶颈。
+增加QUEUE_MAX_GLOBAL只增加等待与内存，不能增加吞吐；只有CPU受限才考虑WORKERS。
 
 **Q：QPS 上不去？**
-按顺序看：`CHAT_CONCURRENCY`（默认 8）→ `WORKERS`（默认单进程）→
-上游池 `CROXY_WEB_SIZE`/`SOCKS` 节点数 → 单核 CPU。
+按顺序看：实际P*M / Croxy会话预算 → chat64/image8全局lane预算 → CPU/RSS/事件循环 →
+WORKERS（默认1、auto显式使用多核）。增加worker不放大物理出口或全局配额。
 
 **Q：为什么 TTFB p95 比总时长 p95 还小很多？**
 因为流式：首字节很快，整条流要读几秒。TTFB 反映"排队+首字"，总时长反映"整段回复"。

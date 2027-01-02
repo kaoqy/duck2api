@@ -88,7 +88,7 @@ RUN npm install --omit=dev --no-audit --no-fund --no-package-lock \
 FROM ${NODE_IMAGE} AS runtime
 
 # 镜像默认按"高并发一键部署"配置：这些值都可在后台配置中心或 docker -e 覆盖。
-# （代码内默认仍是单机保守值 200/16/8/2；容器按多核主机给更高的默认配额。）
+# 代码与容器默认一致：1000/100/64/8；WORKERS=auto 为多核显式选项，限额仍是全局。
 # 注意 ADMIN_COOKIE_SECURE=0：直接 `docker run -p 8899:8899` 用 http 访问后台时必须
 # 关闭 Secure cookie，否则浏览器不会回传会话；放到 HTTPS 反向代理后面时请改为 1。
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -103,11 +103,11 @@ ENV DEBIAN_FRONTEND=noninteractive \
     SKIP_DEPS_INSTALL=1 \
     QUEUE_MAX_GLOBAL=1000 \
     QUEUE_MAX_PER_KEY=100 \
-    CHAT_CONCURRENCY=32 \
+    CHAT_CONCURRENCY=64 \
     IMAGE_CONCURRENCY=8 \
     SOCKS_MAX_INFLIGHT=1 \
-    SOCKS_CLIENT_POOL_SIZE=4 \
-    RETRY_MAX=3 \
+    WORKERS=1 \
+    RETRY_MAX=2 \
     ADMIN_COOKIE_SECURE=0
 
 # tini   : PID 1，负责回收僵尸进程并把 SIGTERM/SIGINT 转发给 start.sh

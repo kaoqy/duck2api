@@ -45,7 +45,7 @@ function chatOptions(body) {
   }
   if (source.webSearch !== undefined) options.canUseWebSearch = Boolean(source.webSearch);
   if (source.system_as_user !== undefined) options.systemAsUser = Boolean(source.system_as_user);
-  if (process.env.SYSTEM_AS_USER === '1') options.systemAsUser = true;
+  else options.systemAsUser = config.value('upstream.systemAsUser') === true;
   return options;
 }
 
