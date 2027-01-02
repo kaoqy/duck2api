@@ -102,6 +102,31 @@ function buildFilter(options = {}) {
     clauses.push('kind = ?');
     params.push(normalizeKind(options.kind));
   }
+  if (options.error_code !== undefined && options.error_code !== null && options.error_code !== '') {
+    const code = String(options.error_code).trim();
+    if (code) {
+      // 允许按错误码前缀筛选（例如 ERR_CAPTCHA 匹配 ERR_CAPTCHA_REQUIRED）
+      clauses.push("COALESCE(error_code, '') LIKE ? ESCAPE '\\'");
+      params.push(`${code.replace(/[%_\\]/g, (ch) => `\\${ch}`)}%`);
+    }
+  }
+  if (options.proxy_id !== undefined && options.proxy_id !== null && options.proxy_id !== '') {
+    clauses.push('proxy_id = ?');
+    params.push(Number(options.proxy_id));
+  }
+  if (options.model) {
+    clauses.push('model = ?');
+    params.push(String(options.model));
+  }
+  if (options.q !== undefined && options.q !== null && String(options.q).trim() !== '') {
+    const text = `%${String(options.q).trim().replace(/[%_\\]/g, (ch) => `\\${ch}`)}%`;
+    clauses.push(
+      "(COALESCE(path,'') LIKE ? ESCAPE '\\' OR COALESCE(model,'') LIKE ? ESCAPE '\\'" +
+        " OR COALESCE(error_code,'') LIKE ? ESCAPE '\\' OR COALESCE(err_msg,'') LIKE ? ESCAPE '\\'" +
+        " OR COALESCE(key_name,'') LIKE ? ESCAPE '\\' OR COALESCE(request_id,'') LIKE ? ESCAPE '\\')",
+    );
+    params.push(text, text, text, text, text, text);
+  }
   const status = options.status;
   if (status !== undefined && status !== null && status !== '') {
     const text = String(status).trim().toLowerCase();
@@ -163,6 +188,35 @@ function list(options = {}) {
   return { items: rows.map(toPublic), total: totalRow ? Number(totalRow.n) : 0 };
 }
 
+/**
+ * 同一筛选条件下的汇总：成功/失败数、状态分布、错误码 Top 列表。
+ * 后台日志页用它显示「当前筛选下到底错在哪」，不需要把全部行拉到前端再统计。
+ */
+function summary(options = {}) {
+  const state = getDb();
+  const { where, params } = buildFilter(options);
+  const rows = state.sqlite.all(
+    `SELECT status, COALESCE(error_code, '') AS error_code, COUNT(*) AS count
+     FROM request_log${where} GROUP BY status, error_code ORDER BY count DESC`,
+    params,
+  );
+  let total = 0;
+  let ok = 0;
+  let failed = 0;
+  const statuses = [];
+  const errors = [];
+  for (const row of rows) {
+    const count = Number(row.count) || 0;
+    total += count;
+    if (Number(row.status) < 400) ok += count;
+    else failed += count;
+    statuses.push({ status: Number(row.status), count });
+    if (row.error_code) errors.push({ code: row.error_code, count });
+  }
+  statuses.sort((a, b) => a.status - b.status);
+  return { total, ok, failed, statuses, errors: errors.slice(0, 12) };
+}
+
 function count(options = {}) {
   const state = getDb();
   const { where, params } = buildFilter(options);
@@ -170,4 +224,4 @@ function count(options = {}) {
   return row ? Number(row.n) : 0;
 }
 
-module.exports = { insert, insertMany, list, count, toPublic, buildFilter, INSERT_SQL, normalize };
+module.exports = { insert, insertMany, list, summary, count, toPublic, buildFilter, INSERT_SQL, normalize };

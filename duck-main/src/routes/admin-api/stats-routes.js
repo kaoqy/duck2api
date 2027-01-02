@@ -44,7 +44,19 @@ function createStatsRoutes(ctx) {
       const offset = intParam(query.offset, { min: 0, max: 1000000, fallback: 0 });
       const status = query.status === undefined ? undefined : String(query.status);
       const kind = query.kind === undefined ? undefined : String(query.kind);
-      res.json(repo.requestLog.list({ limit, offset, status, kind }));
+      const filters = { status, kind };
+      for (const name of ['error_code', 'q', 'model']) {
+        if (query[name] !== undefined && String(query[name]).trim() !== '') filters[name] = String(query[name]);
+      }
+      for (const name of ['proxy_id', 'key_id', 'since', 'until']) {
+        if (query[name] === undefined || query[name] === '') continue;
+        const numeric = Number(query[name]);
+        if (Number.isFinite(numeric)) filters[name] = numeric;
+      }
+      const page = repo.requestLog.list({ ...filters, limit, offset });
+      const summary =
+        typeof repo.requestLog.summary === 'function' ? repo.requestLog.summary(filters) : undefined;
+      res.json({ ...page, summary });
     }),
   );
 

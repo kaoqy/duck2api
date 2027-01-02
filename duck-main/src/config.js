@@ -713,6 +713,15 @@ const SETTINGS = [
     label: 'socks 节点兜底列表（推荐用后台代理池）',
     live: '即时生效',
   },
+  {
+    key: 'socks.tlsVerify',
+    env: 'SOCKS_TLS_VERIFY',
+    type: 'bool',
+    default: true,
+    label: '校验上游 TLS 证书（关闭后允许中间人代理）',
+    hint: '默认开启。若代理池返回「certificate has expired / self-signed」等错误，说明这些免费代理在中间人劫持 TLS；关闭后才能用它们，但会降低安全性（上游流量不再校验证书）。',
+    live: '即时生效',
+  },
 
   // ---- 图片 ----
   {
@@ -1132,7 +1141,7 @@ function resolveWorkers(raw) {
 
 const COMMON_KEYS = new Set([
   'queue.maxGlobal', 'queue.maxPerKey', 'queue.timeoutMs', 'chat.maxConcurrency', 'image.maxConcurrency',
-  'proxy.maxInFlight', 'proxy.strategy', 'socks.enabled', 'socks.nodes', 'captcha.solverUrl',
+  'proxy.maxInFlight', 'proxy.strategy', 'socks.enabled', 'socks.nodes', 'socks.tlsVerify', 'captcha.solverUrl',
   'upstream.defaultModel', 'image.upstreamModel', 'image.retentionDays', 'image.publicUrls',
   'gallery.public', 'api.publicBaseUrl', 'api.adminCookieSecure', 'log.level',
 ]);

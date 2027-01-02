@@ -6,6 +6,7 @@ import { cn } from '@/lib/cn';
 import { formatNumber, formatTime } from '@/lib/format';
 import { useAsync, useCopy, useDebouncedValue } from '@/lib/hooks';
 import { useToast } from '@/lib/toast';
+import RequestLogPanel from '@/components/RequestLogPanel';
 import {
   Badge,
   Button,
@@ -94,6 +95,7 @@ const LogItem = memo(function LogItem({
 export default function LogsPage() {
   const toast = useToast();
   const { copy } = useCopy();
+  const [view, setView] = useState<'requests' | 'runtime'>('requests');
   const [level, setLevel] = useState<Level>('all');
   const [query, setQuery] = useState('');
   const debounced = useDebouncedValue(query, 250);
@@ -167,31 +169,47 @@ export default function LogsPage() {
     <div>
       <PageHeader
         title="日志"
-        description="实时查看最近 200 条运行记录，按级别筛选、搜索并展开诊断详情。"
+        description="查看每次 API 请求的结果与失败原因，或查看服务运行日志；支持筛选、搜索并展开诊断详情。"
         actions={
-          <>
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={logs.refreshing || proxies.refreshing}
-              onClick={reload}
-              icon={<RefreshCw className="h-3.5 w-3.5" />}
-            >
-              刷新
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => void copyAll()}
-              icon={<Copy className="h-3.5 w-3.5" />}
-              disabled={filtered.length === 0}
-            >
-              复制筛选结果
-            </Button>
-          </>
+          view === 'runtime' ? (
+            <>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={logs.refreshing || proxies.refreshing}
+                onClick={reload}
+                icon={<RefreshCw className="h-3.5 w-3.5" />}
+              >
+                刷新
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void copyAll()}
+                icon={<Copy className="h-3.5 w-3.5" />}
+                disabled={filtered.length === 0}
+              >
+                复制筛选结果
+              </Button>
+            </>
+          ) : undefined
         }
       />
 
+      <Tabs
+        items={[
+          { id: 'requests', label: '请求日志' },
+          { id: 'runtime', label: '运行日志' },
+        ]}
+        value={view}
+        onChange={(value) => setView(value as 'requests' | 'runtime')}
+        className="mb-4"
+      />
+
+      {view === 'requests' ? (
+        <RequestLogPanel />
+      ) : (
+      <>
       <Card className="mb-5 overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
         <div className="flex min-w-0 flex-wrap items-center gap-2.5 text-[12px] text-muted">
@@ -290,6 +308,8 @@ export default function LogsPage() {
       <p className="mt-3 text-[11.5px] text-faint">
         最多展示最近 200 条运行记录。复制筛选结果会包含所有匹配日志，不受当前页限制。
       </p>
+      </>
+      )}
     </div>
   );
 }

@@ -14,17 +14,22 @@ const { openDatabase, closeDatabase, getDb, db } = require('../duck-main/src/db'
 const { SqliteDatabase } = require('../duck-main/src/db/driver');
 const keys = require('../duck-main/src/db/repo/keys');
 const proxies = require('../duck-main/src/db/repo/proxies');
+const requestLog = require('../duck-main/src/db/repo/requestLog');
+const { errorString } = require('../duck-main/src/proxy/health');
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test('performance settings are canonical, grouped, bounded and aliases migrate without duplicates', () => {
   config.replaceOverrides({});
   const items = config.describe();
-  assert.equal(items.length, 70);
+  assert.equal(items.length, 71);
   assert.equal(new Set(items.map((item) => item.key)).size, items.length);
   for (const [key, value] of Object.entries({
     'queue.maxGlobal': 1000, 'queue.maxPerKey': 100, 'chat.maxConcurrency': 64, 'image.maxConcurrency': 8,
   })) assert.equal(items.find((item) => item.key === key).default, value);
   assert.equal(items.find((item) => item.key === 'image.maxConcurrency').group, 'queue');
+  const tlsItem = items.find((item) => item.key === 'socks.tlsVerify');
+  assert.equal(tlsItem.default, true, '默认校验上游 TLS 证书');
+  assert.equal(tlsItem.group, 'proxy');
   assert.equal(config.groups().reduce((sum, group) => sum + group.count, 0), items.length);
   for (const item of items) {
     assert.equal(typeof item.common, 'boolean');
@@ -179,6 +184,99 @@ test('proxy score persistence is batched, additive and timestamp-guarded', () =>
     closeDatabase();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('request log stores failure text, filters by text/error code and summarizes', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'duck-reqlog-'));
+  const file = path.join(dir, 'log.db');
+  try {
+    openDatabase({ file, flushRows: 1, flushMs: 10000 });
+    requestLog.insert({
+      ts: 1000,
+      kind: 'image',
+      path: '/v1/images/generations',
+      status: 502,
+      error_code: 'ERR_HTML_CHALLENGE',
+      err_msg: 'duck.ai returned an HTML page (HTTP 400)',
+      model: 'gpt-image-2',
+      key_id: 1,
+      total_ms: 100,
+    });
+    requestLog.insert({
+      ts: 2000,
+      kind: 'image',
+      path: '/v1/images/generations',
+      status: 503,
+      error_code: 'ERR_CIRCUIT_OPEN',
+      err_msg: 'upstream circuit is open',
+      model: 'gpt-image-2',
+      key_id: 1,
+    });
+    requestLog.insert({
+      ts: 3000,
+      kind: 'chat',
+      path: '/v1/chat/completions',
+      status: 200,
+      model: 'gpt-6-luna',
+      key_id: 1,
+    });
+    db.flush();
+
+    const all = requestLog.list({ limit: 10 });
+    assert.equal(all.total, 3);
+    assert.equal(all.items[0].err_msg, null, '成功请求没有错误信息');
+    assert.equal(all.items[1].err_msg, 'upstream circuit is open');
+
+    const summary = requestLog.summary({});
+    assert.equal(summary.total, 3);
+    assert.equal(summary.ok, 1);
+    assert.equal(summary.failed, 2);
+    assert.equal(summary.errors.find((item) => item.code === 'ERR_HTML_CHALLENGE').count, 1);
+    assert.equal(requestLog.list({ q: 'challenge' }).total, 1);
+    assert.equal(requestLog.list({ error_code: 'ERR_CIRCUIT' }).total, 1);
+    assert.equal(requestLog.list({ kind: 'chat' }).total, 1);
+    assert.equal(requestLog.list({ status: 'error' }).total, 2);
+    assert.equal(requestLog.summary({ kind: 'image' }).failed, 2);
+  } finally {
+    closeDatabase();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('fetch failures keep their underlying network cause in logs', () => {
+  const error = new TypeError('fetch failed');
+  error.cause = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+  assert.equal(errorString(error), 'fetch failed (ECONNRESET: read ECONNRESET)');
+  const aggregate = new TypeError('fetch failed');
+  aggregate.cause = new AggregateError(
+    [Object.assign(new Error('connect timeout'), { code: 'UND_ERR_CONNECT_TIMEOUT' })],
+    '',
+  );
+  assert.match(errorString(aggregate), /UND_ERR_CONNECT_TIMEOUT/);
+  assert.equal(errorString('plain'), 'plain');
+});
+
+test('proxy manager schedules a bounded re-probe when every exit is removed', async () => {
+  const manager = new UpstreamManager({
+    config: { value: () => undefined, get: () => ({}) },
+    logger: { info() {}, warn() {}, error() {}, debug() {} },
+    repoAdapter: {
+      available: true,
+      listRaw: () => [],
+      get: () => null,
+      setHealth: () => false,
+      updateScore: () => false,
+    },
+  });
+  let probes = 0;
+  manager.monitor = { checkAll: async () => { probes += 1; } };
+  manager.entries = new Map([['1', { ...entry(1), removed: true, health: { ok: false } }]]);
+  manager._lastRecoverAt = Date.now() - 5000;
+  manager._refreshMode();
+  await delay(30);
+  assert.equal(probes, 1, '池子被摘空后应立即重测，而不是等下一个 5 分钟周期');
+  manager._closed = true;
+  if (manager._recoverTimer) clearTimeout(manager._recoverTimer);
 });
 
 function entry(id) {

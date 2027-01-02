@@ -47,8 +47,31 @@ function entryIsAlive(entry) {
 function errorString(error) {
   if (!error) return null;
   if (typeof error === 'string') return error;
-  if (typeof error.message === 'string') return error.message;
-  return String(error);
+  const message = typeof error.message === 'string' ? error.message : String(error);
+  const cause = error.cause;
+  if (!cause) return message;
+  // Node 的 fetch 失败只有一句 "fetch failed"，真正的网络原因在 cause 里
+  // （ECONNRESET / ETIMEDOUT / UND_ERR_CONNECT_TIMEOUT / AggregateError）。
+  // 不把它带出来，日志和后台都只能看到毫无信息量的 "fetch failed"。
+  const parts = [];
+  const collect = (item, depth) => {
+    if (!item || depth > 2) return;
+    if (typeof item === 'string') {
+      parts.push(item);
+      return;
+    }
+    const code = item.code || item.errno;
+    if (code) parts.push(String(code));
+    if (typeof item.message === 'string' && item.message && item.message !== message) {
+      parts.push(item.message);
+    }
+    if (Array.isArray(item.errors)) {
+      for (const nested of item.errors.slice(0, 2)) collect(nested, depth + 1);
+    }
+  };
+  collect(cause, 0);
+  const detail = [...new Set(parts)].join(': ');
+  return detail ? `${message} (${detail})`.slice(0, 400) : message;
 }
 
 /**
@@ -126,6 +149,8 @@ class HealthMonitor {
     this.intervalMs = Number(options.intervalMs) > 0 ? Number(options.intervalMs) : DEFAULT_INTERVAL_MS;
     this.probeTimeoutMs = Number(options.probeTimeoutMs) > 0 ? Number(options.probeTimeoutMs) : DEFAULT_PROBE_TIMEOUT_MS;
     this.target = parseProbeTarget(options.target);
+    this.probeTls = options.probeTls === true;
+    this.rejectUnauthorized = options.rejectUnauthorized !== false;
     this.concurrency = Math.max(1, Number(options.concurrency) || 4);
     this.onChange = typeof options.onChange === 'function' ? options.onChange : null;
     this.logger = options.logger || null;
@@ -137,7 +162,13 @@ class HealthMonitor {
   }
 
   defaultProbe(entry) {
-    return probeSocksNode(entry.node, { target: this.target, timeoutMs: this.probeTimeoutMs });
+    return probeSocksNode(entry.node, {
+      target: this.target,
+      timeoutMs: this.probeTimeoutMs,
+      // 只对 443 目标校验 TLS；自定义的 HTTP 探针目标保持原来的纯 SOCKS 探测。
+      tls: this.probeTls && Number(this.target.port) === 443,
+      rejectUnauthorized: this.rejectUnauthorized,
+    });
   }
 
   _log(level, message, fields) {
@@ -179,6 +210,12 @@ class HealthMonitor {
 
   setProbeTimeoutMs(value) {
     if (Number(value) > 0) this.probeTimeoutMs = Number(value);
+    return this;
+  }
+
+  setTls(probeTls, rejectUnauthorized) {
+    this.probeTls = probeTls === true;
+    this.rejectUnauthorized = rejectUnauthorized !== false;
     return this;
   }
 

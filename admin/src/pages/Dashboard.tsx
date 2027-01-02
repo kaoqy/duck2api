@@ -196,6 +196,11 @@ const RequestRowItem = memo(function RequestRowItem({ row }: { row: RequestRow }
       </Td>
       <Td>
         <Badge tone={statusTone(row.status)}>{row.status}</Badge>
+        {row.error_code ? (
+          <span className="mono mt-1 block max-w-[160px] truncate text-[10.5px] text-danger" title={row.err_msg || row.error_code}>
+            {row.error_code}
+          </span>
+        ) : null}
       </Td>
       <Td className="nums whitespace-nowrap">{formatMs(row.total_ms)}</Td>
       <Td className="hidden truncate text-muted md:table-cell">
@@ -594,6 +599,11 @@ export default function DashboardPage() {
                           <span className="text-[11px] text-faint">{formatTime(row.ts)}</span>
                         </div>
                         <p className="mono mt-1 truncate text-[11px] text-muted">{row.path}</p>
+                        {row.error_code ? (
+                          <p className="mono mt-0.5 truncate text-[10.5px] text-danger" title={row.err_msg || row.error_code}>
+                            {row.error_code}
+                          </p>
+                        ) : null}
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
                         <Badge tone={statusTone(row.status)}>{row.status}</Badge>

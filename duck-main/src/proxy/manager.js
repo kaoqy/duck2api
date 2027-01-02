@@ -339,6 +339,8 @@ class UpstreamManager {
     this._configSubscription = null;
     this._applyScheduled = null;
     this._reloadTimer = null;
+    this._recoverTimer = null;
+    this._lastRecoverAt = 0;
     this._lastDbSignature = '';
     this._scorePending = new Map();
     this._scoreTimer = null;
@@ -369,6 +371,8 @@ class UpstreamManager {
       intervalMs: this.settings.checkIntervalMs,
       probeTimeoutMs: this.settings.probeTimeoutMs,
       target: this.settings.probeTarget,
+      probeTls: true,
+      rejectUnauthorized: this.settings.tlsVerify,
       logger: this.logger,
       onChange: (entry, result) => this._onProbe(entry, result),
     });
@@ -428,6 +432,8 @@ class UpstreamManager {
     if (this._applyScheduled) clearTimeout(this._applyScheduled);
     if (this._reloadTimer) clearInterval(this._reloadTimer);
     this._reloadTimer = null;
+    if (this._recoverTimer) clearTimeout(this._recoverTimer);
+    this._recoverTimer = null;
     if (this.monitor) this.monitor.stop();
     for (const entry of this.entries.values()) {
       try {
@@ -465,6 +471,9 @@ class UpstreamManager {
       retryBaseMs: Number(readConfig(config, 'retry.baseMs', DEFAULT_SETTINGS.retryBaseMs)),
       retryMaxMs: Number(readConfig(config, 'retry.maxMs', DEFAULT_SETTINGS.retryMaxMs)),
       poolSize: Math.max(1, Number(readConfig(config, 'pool.size', DEFAULT_SETTINGS.poolSize))),
+      // 是否校验上游 TLS 证书。默认校验；代理做中间人劫持（证书过期/自签）时，
+      // 只能显式关闭才能用这些出口——会降低安全性，配置中心有明确提示。
+      tlsVerify: readConfig(config, 'socks.tlsVerify', true) !== false,
       // 每个 socks 出口的并发上限（与 croxy 会话池大小解耦）：多节点高并发的核心旋钮
       maxInFlight: Math.max(1, Number(readConfig(config, 'proxy.maxInFlight', DEFAULT_SETTINGS.maxInFlight))),
       queueTimeoutMs: Number(readConfig(config, 'queue.timeoutMs', DEFAULT_SETTINGS.queueTimeoutMs)),
@@ -647,6 +656,7 @@ class UpstreamManager {
       entry.agent = createSocksAgent(node, {
         connectTimeoutMs: this.settings.connectTimeoutMs,
         connections: this.settings.maxInFlight,
+        rejectUnauthorized: this.settings.tlsVerify,
       });
     } catch (error) {
       entry.broken = error.message;
@@ -744,10 +754,18 @@ class UpstreamManager {
       for (const client of entry.clients) {
         if (previous.captchaSolver !== this.settings.captchaSolver) client.setCaptchaSolver?.(this.settings.captchaSolver);
       }
-      if (previous.maxInFlight !== this.settings.maxInFlight || previous.connectTimeoutMs !== this.settings.connectTimeoutMs) {
+      if (
+        previous.maxInFlight !== this.settings.maxInFlight ||
+        previous.connectTimeoutMs !== this.settings.connectTimeoutMs ||
+        previous.tlsVerify !== this.settings.tlsVerify
+      ) {
         const oldAgent = entry.agent;
         try {
-          entry.agent = createSocksAgent(entry.node, { connectTimeoutMs: this.settings.connectTimeoutMs, connections: this.settings.maxInFlight });
+          entry.agent = createSocksAgent(entry.node, {
+            connectTimeoutMs: this.settings.connectTimeoutMs,
+            connections: this.settings.maxInFlight,
+            rejectUnauthorized: this.settings.tlsVerify,
+          });
           for (const client of entry.clients) client._dispatcher = entry.agent;
           // Gracefully close, never destroy sockets of already active streams.
           oldAgent?.close?.().catch?.(() => {});
@@ -759,6 +777,7 @@ class UpstreamManager {
         .setFailThreshold(this.settings.failThreshold)
         .setTarget(this.settings.probeTarget)
         .setProbeTimeoutMs(this.settings.probeTimeoutMs)
+        .setTls?.(true, this.settings.tlsVerify)
         .setIntervalMs(this.settings.checkIntervalMs);
     }
     this._refreshMode();
@@ -817,7 +836,27 @@ class UpstreamManager {
         this._resolveFallback();
       }
     }
+    // 节点被连续失败摘除后，池子可能瞬间变成 0 个可用出口；不要等下一个
+    // 5 分钟周期才恢复——立刻安排一次有界重测（带节流，避免失败风暴时反复探测）。
+    if (this.settings.enabled && this.entries.size > 0 && this._aliveEntries().length === 0) {
+      this._recoverSoon();
+    }
     return this.mode;
+  }
+
+  _recoverSoon() {
+    if (this._closed || !this.monitor || this._recoverTimer) return;
+    const wait = Math.max(0, 3000 - (Date.now() - this._lastRecoverAt));
+    this._recoverTimer = setTimeout(() => {
+      this._recoverTimer = null;
+      if (this._closed || !this.monitor) return;
+      this._lastRecoverAt = Date.now();
+      Promise.resolve()
+        .then(() => this.monitor.checkAll())
+        .then(() => this._refreshMode())
+        .catch(() => {});
+    }, wait);
+    this._recoverTimer.unref?.();
   }
 
   _resolveFallback() {

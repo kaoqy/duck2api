@@ -98,7 +98,7 @@ function createV1Router(deps) {
     }
   }
 
-  function observeRequest({ kind, stream, startedAt, queueMs, upstreamMs, status, errorCode, keyId, retryCount }) {
+  function observeRequest({ kind, stream, startedAt, queueMs, upstreamMs, status, errorCode, keyId, retryCount, error }) {
     const totalMs = Date.now() - startedAt;
     metrics.observe('total_ms', totalMs, { kind });
     if (queueMs != null) metrics.observe('queue_wait_ms', queueMs, { lane: kind });
@@ -117,6 +117,9 @@ function createV1Router(deps) {
       proxy_id: proxyId(),
       error_code:
         errorCode && /^[A-Za-z0-9_.:-]{1,80}$/.test(String(errorCode)) ? String(errorCode) : null,
+      // 失败原因（清洗后的短文本）一并入库，后台日志页才能看出「为什么失败」，
+      // 而不只是一个状态码。成功请求为 null。
+      err_msg: error ? safeErrorMessage(error) : null,
       retry_count: retryCount || 0,
     });
     const slowMs = Number(config.value('log.slowRequestMs'));
@@ -378,6 +381,7 @@ function createV1Router(deps) {
           status: 503,
           errorCode: error.code,
           keyId,
+          error,
         });
         return sendError(res, error);
       }
@@ -413,7 +417,7 @@ function createV1Router(deps) {
                 return { result: value, queueMs: ctx.waited, upstreamMs: Date.now() - upstreamStarted };
               } catch (error) {
                 deadline.clear();
-                if (!isClientError(error)) breaker.recordFailure();
+                noteUpstreamFailure(error);
                 metrics.inc('upstream_errors_total', { code: safeErrorCode(error) });
                 throw error;
               } finally {
@@ -500,6 +504,7 @@ function createV1Router(deps) {
             status,
             errorCode: error.code,
             keyId,
+            error,
           });
           if (res.headersSent) return;
           return sendError(res, error);
@@ -678,7 +683,7 @@ function createV1Router(deps) {
                 retryCount,
               });
             } catch (error) {
-              if (!isClientError(error)) breaker.recordFailure();
+              noteUpstreamFailure(error);
               metrics.inc('upstream_errors_total', { code: safeErrorCode(error) });
               const status = statusOf(error);
               const errorPayload = {
@@ -705,6 +710,7 @@ function createV1Router(deps) {
                 errorCode: error.code,
                 keyId,
                 retryCount,
+                error,
               });
             } finally {
               deadline.clear();
@@ -726,6 +732,7 @@ function createV1Router(deps) {
             status,
             errorCode: error.code,
             keyId,
+            error,
           });
         }
         if (!res.headersSent && !res.writableEnded) {
@@ -804,7 +811,7 @@ function createV1Router(deps) {
           breaker.recordSuccess();
           return { results: out, queueMs: ctx.waited, upstreamMs: Date.now() - upstreamStarted };
         } catch (error) {
-          if (!isClientError(error)) breaker.recordFailure();
+          noteUpstreamFailure(error);
           metrics.inc('upstream_errors_total', { code: safeErrorCode(error) });
           throw error;
         } finally {
@@ -894,6 +901,7 @@ function createV1Router(deps) {
           status: 503,
           errorCode: error.code,
           keyId,
+          error,
         });
         return sendError(res, error);
       }
@@ -925,6 +933,7 @@ function createV1Router(deps) {
           status: statusOf(error),
           errorCode: error.code,
           keyId,
+          error,
         });
         if (!res.headersSent) sendError(res, error);
       } finally {
@@ -1012,6 +1021,7 @@ function createV1Router(deps) {
           status: statusOf(error),
           errorCode: error.code,
           keyId,
+          error,
         });
         if (!res.headersSent) sendError(res, error);
       } finally {
@@ -1191,6 +1201,31 @@ function createV1Router(deps) {
       error.name === 'SlowClientError' ||
       error.name === 'AbortError'
     );
+  }
+
+  /** 代理池里是否还有未被摘除的出口（enabled 且未因连续失败被移除）。 */
+  function poolHasAliveExit() {
+    if (!proxyManager || typeof proxyManager.snapshot !== 'function') return false;
+    try {
+      const snapshot = proxyManager.snapshot();
+      return Boolean(snapshot && snapshot.stats && Number(snapshot.stats.aliveNodes) > 0);
+    } catch (error) {
+      return false;
+    }
+  }
+
+  /**
+   * 一次请求失败是否计入整机熔断。
+   *
+   * 代理池里还有可用出口时，失败通常只是某个出口被挑战/网络抖动（由轮换、
+   * 冷却和健康探测处理）。如果这也要计入熔断，几个不稳定出口就能在几十次
+   * 请求内把整个网关熔断 60 秒，把局部失败放大成全部 503。只有池子已经
+   * 耗尽（或根本没有代理管理器）时才计入整机熔断。
+   */
+  function noteUpstreamFailure(error) {
+    if (isClientError(error)) return;
+    if (poolHasAliveExit()) return;
+    breaker.recordFailure();
   }
 
   router.__persistImages = persistImages;

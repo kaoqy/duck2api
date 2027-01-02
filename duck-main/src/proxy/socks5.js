@@ -732,6 +732,67 @@ function createSocksAgent(nodeLike, options = {}) {
   return agent;
 }
 
+/**
+ * 在已建立的 SOCKS 隧道上做一次 TLS 握手（用于健康探测）。
+ * 很多免费代理会中间人劫持 TLS（证书过期/自签），只做 TCP+SOCKS CONNECT 的探测
+ * 会把它们当成健康节点，直到真实请求失败才暴露——这里把 TLS 也纳入探测。
+ */
+function tlsHandshake(socket, target, options, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const tlsOptions = {
+      socket,
+      servername: tlsServername({ servername: options.servername }, target),
+      ...(options.rejectUnauthorized === false ? { rejectUnauthorized: false } : {}),
+    };
+    if (tlsOptions.servername === undefined) delete tlsOptions.servername;
+    const tlsSocket = tls.connect(tlsOptions);
+    let settled = false;
+    let timer;
+    const finish = (error) => {
+      if (settled) {
+        if (error) tlsSocket.destroy();
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      tlsSocket.removeListener('secureConnect', onSecure);
+      tlsSocket.removeListener('error', onError);
+      if (error) {
+        tlsSocket.destroy();
+        reject(error);
+      } else {
+        resolve(tlsSocket);
+      }
+    };
+    const onSecure = () => finish(null);
+    const onError = (error) =>
+      finish(
+        new SocksError(`TLS handshake with ${target.host}:${target.port} failed: ${error.message}`, {
+          code: SOCKS_ERROR_CODES.CONNECT,
+          stage: 'tls',
+          target,
+          cause: error,
+          retriable: true,
+        }),
+      );
+    timer = setTimeout(
+      () =>
+        finish(
+          new SocksError(`TLS handshake with ${target.host}:${target.port} timed out`, {
+            code: SOCKS_ERROR_CODES.TIMEOUT,
+            stage: 'tls',
+            target,
+            retriable: true,
+          }),
+        ),
+      Math.max(1000, timeoutMs),
+    );
+    timer.unref?.();
+    tlsSocket.once('secureConnect', onSecure);
+    tlsSocket.once('error', onError);
+  });
+}
+
 /** Health probe: connect to the node and CONNECT through it to `target`. */
 async function probeSocksNode(nodeLike, options = {}) {
   const node = normalizeNode(nodeLike);
@@ -741,6 +802,9 @@ async function probeSocksNode(nodeLike, options = {}) {
   let socket = null;
   try {
     socket = await connectViaSocks({ node, target, timeoutMs, signal: options.signal });
+    if (options.tls) {
+      socket = await tlsHandshake(socket, target, options, timeoutMs - (Date.now() - startedAt));
+    }
     const latencyMs = Date.now() - startedAt;
     return { ok: true, latencyMs, checkedAt: Date.now(), error: null, target };
   } catch (error) {

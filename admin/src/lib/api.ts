@@ -207,16 +207,33 @@ export interface Stats {
 export interface RequestRow {
   id: string;
   ts: number;
+  request_id?: string | null;
+  method?: string | null;
   kind: 'chat' | 'image' | 'other';
   path: string;
   status: number;
+  stream?: boolean;
   queue_ms: number;
   upstream_ms: number;
   total_ms: number;
+  client_wait_ms?: number | null;
+  retry_count?: number;
   key_id: string | number | null;
   key_name: string | null;
   proxy_id: string | number | null;
+  model?: string | null;
   error_code: string | null;
+  err_msg?: string | null;
+  tokens_est?: number | null;
+  resp_bytes?: number | null;
+}
+
+export interface RequestSummary {
+  total: number;
+  ok: number;
+  failed: number;
+  statuses: { status: number; count: number }[];
+  errors: { code: string; count: number }[];
 }
 
 export interface LogRow {
@@ -594,9 +611,24 @@ export const api = {
     ),
 
   requests: (
-    params: { limit?: number; offset?: number; status?: string },
+    params: {
+      limit?: number;
+      offset?: number;
+      status?: string;
+      kind?: string;
+      error_code?: string;
+      q?: string;
+      proxy_id?: string | number;
+      key_id?: string | number;
+      since?: number;
+      until?: number;
+    },
     signal?: AbortSignal,
-  ) => request<{ items: RequestRow[]; total: number }>('/requests', { query: params, signal }),
+  ) =>
+    request<{ items: RequestRow[]; total: number; summary?: RequestSummary }>('/requests', {
+      query: params,
+      signal,
+    }),
 
   images: (
     params: {
